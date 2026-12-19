@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 182" shape-rendering="crispEdges">
+  <title>方域 Squarelands</title>
+  <defs>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#fffdf1"/><stop offset=".47" stop-color="#fff5bf"/><stop offset=".48" stop-color="#ffe58d"/><stop offset="1" stop-color="#ffb939"/>
+    </linearGradient>
+    <g id="han" fill-rule="evenodd">
+      <path d="M47 33H91V22H85V13H108V22H114V33H157V50H98V62H149V116H144V124H136V130H100V113H124V108H128V79H96V88H90V99H84V109H76V118H68V125H60V131H42V116H49V110H55V103H61V95H67V85H72V74H77V50H47Z"/>
+      <path d="M181 18H197V45H207V61H197V95H207V111H196V116H182V121H163V102H171V99H181V61H166V45H181Z
+      M211 34H258V14H274V34H304V48H275V64H279V80H282V72H287V58H302V77H297V88H292V96H287V102H292V110H297V102H310V122H304V129H285V123H279V116H273V122H264V129H245V117H253V111H259V104H265V95H261V79H258V48H211Z
+      M283 14H297V20H303V29H288V24H283Z M213 57H250V93H213Z M226 69V81H237V69Z M211 103H226V100H252V111H237V115H223V119H211Z"/>
+    </g>
+    <path id="glint" d="M-2-9H2V-4H4V-2H8V2H4V4H2V9H-2V4H-4V2H-8V-2H-4V-4H-2Z"/>
+  </defs>
+  <g fill="#213451" stroke="#213451" stroke-width="10">
+    <use href="#han" y="8"/><use href="#han"/>
+  </g>
+  <use href="#han" fill="#ab5829" y="6"/><use href="#han" fill="#ed9128" y="3"/>
+  <use href="#han" fill="url(#face)"/>
+  <path fill="#fff" d="M47 33H91V36H47ZM114 33H157V36H114ZM98 62H149V65H98ZM211 34H258V37H211ZM274 34H304V37H274Z"/>
+  <g fill="#fff7c6" stroke="#213451" stroke-width="2.8" paint-order="stroke">
+    <use href="#glint" x="25" y="63"/><use href="#glint" x="334" y="81"/>
+    <use href="#glint" transform="translate(49 13) scale(.65)"/><use href="#glint" transform="translate(317 119) scale(.6)"/>
+  </g>
+  <g transform="translate(68 151) scale(3.5 3)" fill="#fff9d4">
+    <path id="letters" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM0 1h1v1h-1zM0 2h1v1h-1zM0 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM3 5h1v1h-1zM3 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM12 0h1v1h-1zM15 0h1v1h-1zM12 1h1v1h-1zM15 1h1v1h-1zM12 2h1v1h-1zM15 2h1v1h-1zM12 3h1v1h-1zM15 3h1v1h-1zM12 4h1v1h-1zM15 4h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM18 1h1v1h-1zM21 1h1v1h-1zM18 2h1v1h-1zM21 2h1v1h-1zM18 3h1v1h-1zM19 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM18 4h1v1h-1zM21 4h1v1h-1zM18 5h1v1h-1zM21 5h1v1h-1zM18 6h1v1h-1zM21 6h1v1h-1zM18 7h1v1h-1zM21 7h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM24 1h1v1h-1zM27 1h1v1h-1zM24 2h1v1h-1zM27 2h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM24 6h1v1h-1zM27 6h1v1h-1zM24 7h1v1h-1zM27 7h1v1h-1zM30 0h1v1h-1zM31 0h1v1h-1zM32 0h1v1h-1zM33 0h1v1h-1zM30 1h1v1h-1zM30 2h1v1h-1zM30 3h1v1h-1zM31 3h1v1h-1zM32 3h1v1h-1zM30 4h1v1h-1zM30 5h1v1h-1zM30 6h1v1h-1zM30 7h1v1h-1zM31 7h1v1h-1zM32 7h1v1h-1zM33 7h1v1h-1zM36 0h1v1h-1zM36 1h1v1h-1zM36 2h1v1h-1zM36 3h1v1h-1zM36 4h1v1h-1zM36 5h1v1h-1zM36 6h1v1h-1zM36 7h1v1h-1zM37 7h1v1h-1zM38 7h1v1h-1zM39 7h1v1h-1zM43 0h1v1h-1zM44 0h1v1h-1zM42 1h1v1h-1zM45 1h1v1h-1zM42 2h1v1h-1zM45 2h1v1h-1zM42 3h1v1h-1zM43 3h1v1h-1zM44 3h1v1h-1zM45 3h1v1h-1zM42 4h1v1h-1zM45 4h1v1h-1zM42 5h1v1h-1zM45 5h1v1h-1zM42 6h1v1h-1zM45 6h1v1h-1zM42 7h1v1h-1zM45 7h1v1h-1zM48 0h1v1h-1zM51 0h1v1h-1zM48 1h1v1h-1zM49 1h1v1h-1zM51 1h1v1h-1zM48 2h1v1h-1zM49 2h1v1h-1zM51 2h1v1h-1zM48 3h1v1h-1zM49 3h1v1h-1zM51 3h1v1h-1zM48 4h1v1h-1zM50 4h1v1h-1zM51 4h1v1h-1zM48 5h1v1h-1zM50 5h1v1h-1zM51 5h1v1h-1zM48 6h1v1h-1zM50 6h1v1h-1zM51 6h1v1h-1zM48 7h1v1h-1zM51 7h1v1h-1zM54 0h1v1h-1zM55 0h1v1h-1zM56 0h1v1h-1zM54 1h1v1h-1zM57 1h1v1h-1zM54 2h1v1h-1zM57 2h1v1h-1zM54 3h1v1h-1zM57 3h1v1h-1zM54 4h1v1h-1zM57 4h1v1h-1zM54 5h1v1h-1zM57 5h1v1h-1zM54 6h1v1h-1zM57 6h1v1h-1zM54 7h1v1h-1zM55 7h1v1h-1zM56 7h1v1h-1zM60 0h1v1h-1zM61 0h1v1h-1zM62 0h1v1h-1zM63 0h1v1h-1zM60 1h1v1h-1zM60 2h1v1h-1zM60 3h1v1h-1zM60 4h1v1h-1zM61 4h1v1h-1zM62 4h1v1h-1zM63 5h1v1h-1zM63 6h1v1h-1zM61 7h1v1h-1zM62 7h1v1h-1zM63 7h1v1h-1z"/>
+    <use href="#letters" stroke="#213451" stroke-width="1.9" stroke-linejoin="round"/>
+    <use href="#letters"/>
+  </g>
+</svg>

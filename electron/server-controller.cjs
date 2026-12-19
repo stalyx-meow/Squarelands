@@ -13,11 +13,11 @@ class ServerController extends EventEmitter {
     this.logs.push(text); if (this.logs.length > 300) this.logs.shift(); this.emit('change');
   }
   snapshot() {
-    const { host, port, tcpPort } = this.config;
-    const addresses = this.status !== 'running' ? [] : [this.tcpUrl || `tcp://127.0.0.1:${tcpPort}`];
+    const { host, port } = this.config;
+    const addresses = this.status !== 'running' ? [] : [this.localUrl];
     if (this.status === 'running' && ['0.0.0.0', '::'].includes(host)) {
       for (const rows of Object.values(os.networkInterfaces())) for (const row of rows || []) {
-        if (!row.internal && row.family === 'IPv4') addresses.push(`tcp://${row.address}:${tcpPort}`);
+        if (!row.internal && row.family === 'IPv4') addresses.push(`http://${row.address}:${port}`);
       }
     }
     return { status: this.status, config: this.config, dataDir: this.dataDir, logs: this.logs,

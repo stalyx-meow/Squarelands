@@ -33,6 +33,7 @@ test('GUI server lifecycle sends bootstrap credentials through IPC and stops wit
   const controller=new ServerController({entry:fileURLToPath(new URL('../server/index.js',import.meta.url)),dataDir:dir,config:{host:'127.0.0.1',port,autoStart:true}});
   t.after(async()=>{await controller.stop();await rm(dir,{recursive:true,force:true});});
   const initial=await controller.start();assert.equal(initial.status,'running');assert.ok(initial.initialPassword.length>=10);
+  assert.deepEqual(initial.addresses, [`http://127.0.0.1:${port}`], 'player addresses must open in a browser');
   assert.ok(!initial.logs.join('\n').includes(initial.initialPassword),'bootstrap password must not leak to logs');
   const health=await (await fetch(initial.localUrl+'/api/health')).json();assert.equal(health.service,'squarelands');assert.equal(health.protocol,1);
   const login=await fetch(initial.localUrl+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'root',password:initial.initialPassword})});assert.equal(login.status,200);

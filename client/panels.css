@@ -1,0 +1,351 @@
+/* The ledger stays between the live city bar and the dock. Only the page scrolls. */
+.workspace {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--top) 3vw var(--bottom);
+  background: #12263e75;
+}
+.ledger, #dialog {
+  --gutter: clamp(18px, 2vw, 28px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.ledger {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  width: min(100%, 1060px);
+  height: min(100%, 800px);
+  overflow: hidden;
+}
+.ledger > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 15px 10px var(--gutter);
+  background: #f5e6c1;
+  box-shadow: inset 0 3px #fff8e3;
+  border-bottom: 2px solid #cdb889;
+}
+#page-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.2;
+}
+#page-title :is(svg,canvas) { width: 34px; height: 34px; image-rendering: pixelated; }
+.tab-panel, #dialog-content {
+  padding: 20px var(--gutter) 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b39769 transparent;
+  scroll-padding-block: 18px;
+}
+.tab-panel { margin: 0 4px 5px; }
+
+/* Dialog borders use the same ink, wood and paper layers as the HUD. */
+#dialog {
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 3px #fffdf2, inset 0 0 0 5px #e1cc98, 0 4px var(--ink), 0 14px 0 -4px #12263e40;
+  padding: 5px;
+  margin: auto;
+  width: min(480px, 94vw);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+}
+#dialog::backdrop { background: #12233699; }
+#dialog:has(.guide-index, #tile-editor, #settings-form) { width: min(820px, 94vw); }
+#dialog:has(.build-catalog) { width: min(970px, 94vw); }
+#dialog-content { max-height: calc(100dvh - 64px); }
+#dialog-content h2 { margin: 0 36px 14px 0; font-size: 22px; line-height: 1.35; }
+#close-dialog { position: absolute; z-index: 2; top: 13px; right: 13px; }
+#dialog-content > button, #dialog-content > p + form { margin-top: 16px; }
+#dialog-content > button + button { margin-inline-start: 8px; }
+#dialog-content > button.full { margin-inline-start: 0; }
+#dialog-content .help-list { padding-left: 1.3em; }
+#dialog-content li { margin: .7em 0; }
+.guide-index { display: flex; gap: .5em; flex-wrap: wrap; color: #9b8a68; }
+.guide-index a { color: var(--accent); font-weight: bold; text-underline-offset: 3px; }
+.guide-index ~ h3 { border-top: 1px solid var(--line); padding-top: 18px; margin: 22px 0 8px; }
+.guide-index ~ p { line-height: 1.85; }
+.ledger h2 { font-size: 20px; }
+:is(.ledger,#dialog) h3 { font-size: 16px; line-height: 1.5; }
+:is(.ledger,#dialog) p { margin-block: 7px; }
+.muted { color: var(--muted); font-size: 14px; line-height: 1.65; }
+.spaced { margin-top: 18px; }
+.full { width: 100%; }
+.wide { grid-column: 1 / -1; }
+.panel-title { margin: 0; }
+.row-between, .admin-row, .warehouse-overview, .warehouse-footer, .warehouse-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tag {
+  display: inline-block;
+  color: #245d52;
+  background: #d8edd3;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.notice, .form-note {
+  background: #f7ebce;
+  border-left: 4px solid #db9e36;
+  color: #665133;
+  margin: 12px 0;
+  padding: 11px 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.empty-state {
+  text-align: center;
+  color: #625844;
+  margin: 18px auto;
+  padding: clamp(20px, 4vh, 46px) 16px;
+  background: #f8efd8;
+  border: 1px dashed #c6b790;
+  border-radius: 8px;
+  line-height: 1.8;
+}
+.empty-icon { display: block; font-size: 34px; color: var(--accent); }
+
+/* Actions share a solid lower edge. Secondary actions use a lighter frame. */
+.primary, .outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  min-height: 40px;
+  border-radius: 7px;
+  font-weight: 750;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--ink);
+}
+.primary {
+  background: var(--gold);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 3px #ffe78a, inset 0 -4px #e69934, 0 2px var(--ink);
+  padding-bottom: 10px;
+}
+.outline {
+  border: 1.5px solid #a18c66;
+  background: #fffdf3;
+  box-shadow: inset 0 -2px #eddfbb, 0 1px #99815b;
+}
+:where(.ledger, #dialog) button:where(:not(.primary,.outline,.close,.building-card)) {
+  color: var(--accent);
+  padding: 6px 9px;
+  min-height: 34px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 5px;
+}
+.danger, .negative { color: var(--danger); }
+.outline.danger { border-color: #c78071; background: #fff5e9; }
+button:is(.primary,.outline,.building-card):disabled { opacity: .58; cursor: not-allowed; box-shadow: none; }
+@media (hover:hover) {
+  .primary:enabled:hover { background-color: #ffd671; }
+  .outline:enabled:hover { border-color: var(--ink); background-color: #ffefc0; }
+  :where(.ledger,#dialog) button:where(:not(.primary,.outline,.close,.active,.building-card)):enabled:hover { background-color: #ebdfc1; }
+}
+:is(.primary,.outline):enabled:active { transform: translateY(2px); box-shadow: inset 0 2px #80531d30; }
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+  border-bottom: 2px solid var(--line);
+  margin-bottom: 16px;
+}
+.tabs button {
+  margin-bottom: -2px;
+  padding: 9px 15px;
+  border-radius: 6px 6px 0 0;
+  border-bottom: 3px solid transparent;
+  color: #665c4d;
+}
+.tabs button.active {
+  color: var(--ink);
+  background: #ffebb4;
+  border-bottom-color: #d58b1a;
+}
+:is(.ledger,#dialog) label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+:is(.ledger,#dialog) :is(input,select,textarea) {
+  background: #fffdf6;
+  box-shadow: inset 0 2px #e8dfc8;
+  border: 1.5px solid #a89875;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  padding: 8px 11px;
+  border-radius: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+}
+:is(.ledger,#dialog) :is(input, select, textarea):focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(.ledger,#dialog) :is(input,select,textarea):disabled { background: #eee8da; color: #61646b; box-shadow: none; }
+:is(.ledger,#dialog) textarea { resize: vertical; }
+:is(.ledger,#dialog) input[type=color] { padding: 3px 5px; width: 95px; cursor: pointer; }
+:is(.ledger,#dialog) form:not(.inline-form,.form-grid) > :is(label,button) { margin-block: 12px 2px; }
+.form-grid, .inline-form, #settings-fields {
+  gap: 14px;
+  align-items: end;
+  margin-top: 14px;
+}
+.form-grid, #settings-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.inline-form { display: flex; flex-wrap: wrap; }
+.inline-form label { flex: 1 1 165px; }
+#color-form label { flex: initial; }
+#settings-fields { margin-bottom: 18px; }
+#settings-fields label small { font-size: 12px; font-weight: 500; }
+:is(#tile-editor,#settings-form) > .primary { position: sticky; bottom: 0; }
+#grant-form > div > button { margin-top: 0; }
+#message-form button { min-width: 130px; }
+.message-text { white-space: pre-wrap; }
+#messages-panel, #alliance-panel { max-width: 810px; width: 100%; margin-inline: auto; }
+.admin-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.admin-row > span:first-child { margin-right: auto; }
+#admin-panel > .row-between + .panel-title { margin-top: 24px; }
+
+/* Cities, production and construction. */
+.metrics, .card-grid, .build-catalog, .warehouse-groups {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  margin-top: 14px;
+}
+.info-card, .building-card, .shipment, .warehouse-group {
+  padding: 16px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: #fffdf5;
+  border-radius: 8px;
+}
+.info-card .value { font-size: 26px; font-weight: 750; margin-top: 5px; line-height: 1.2; }
+.info-card .value small { font-size: 16px; color: var(--muted); }
+.info-card p, .shipment p, .building-card p, .warehouse-footer { font-size: 14px; color: #57616c; }
+.mini-resource-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.mini-resource-grid:not(:empty) { margin-top: 12px; }
+.building-card { display: flex; flex-direction: column; text-align: left; line-height: 1.55; }
+.building-card h3, .building-actions { display: flex; align-items: center; gap: 8px; }
+.building-card canvas { image-rendering: pixelated; width: 48px; height: 48px; flex-shrink: 0; }
+.building-card small { margin-left: auto; color: var(--muted); }
+.building-card p { margin: 8px 0 14px; }
+.building-actions { flex-wrap: wrap; margin-top: auto; gap: 5px; padding-top: 8px; }
+.building-actions button { min-height: 34px; padding: 5px 8px; font-size: 13px; }
+.building-card .cost { margin: auto 0 0; padding-top: 9px; border-top: 1px solid var(--line); color: #885711; font-weight: 650; }
+.build-catalog button:not(:disabled,.unavailable):hover { background: #fff4d2; border-color: #bd8c35; box-shadow: inset 0 0 0 1px #bd8c35; }
+.build-catalog .unavailable { background-color: #f1e8d6; }
+.build-catalog .building-card.unavailable { opacity: 1; color: var(--muted); }
+.build-catalog .building-card .danger { color: var(--danger); margin: 6px 0 0; }
+#build-tabs { position: sticky; top: -20px; z-index: 1; background: var(--paper); padding-top: 6px; }
+.shipment { margin-top: 12px; }
+.shipment h3 .tag { margin-left: 8px; }
+.progress { background: #dfd5bd; height: 8px; border-radius: 2px; overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--accent); }
+.market-table { border-collapse: collapse; width: 100%; margin-block: 16px; text-align: left; }
+.market-table th { background: #f3e8cc; }
+.market-table :is(th,td) { padding: 9px 12px; border-bottom: 1px solid var(--line); }
+
+/* Inventory quantities remain readable even when individual stockpiles are large. */
+.warehouse-overview { align-items: flex-start; }
+.warehouse-overview h2 { font-size: 22px; }
+.warehouse-overview .eyebrow { display: none; }
+.warehouse-overview p, .warehouse-capacity { font-size: 14px; color: var(--muted); }
+.warehouse-wallet { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.warehouse-wallet b { font-size: 21px; }
+.warehouse-capacity b { color: var(--ink); margin-right: 10px; }
+.warehouse-group { padding: 0; overflow: hidden; }
+.warehouse-group-heading { padding: 11px 13px; background: #f2e6c8; color: #624c31; }
+.warehouse-group-heading span { font-size: 13px; font-weight: 700; }
+.warehouse-row {
+  display: grid;
+  grid-template-columns: minmax(0,1.4fr) 1fr .95fr;
+  gap: 4px;
+  padding: 9px 12px;
+  align-items: center;
+  text-align: right;
+  border-top: 1px solid #eee6d2;
+  font-size: 14px;
+}
+.warehouse-item { display: flex; gap: 6px; align-items: center; text-align: left; }
+.warehouse-item svg { flex-shrink: 0; width: 22px; height: 22px; }
+.warehouse-table-heading { font-size: 12px; font-weight: 700; color: var(--muted); }
+.warehouse-table-heading span:first-child { text-align: left; }
+.warehouse-rate { color: var(--accent); font-size: 13px; font-weight: 650; }
+.warehouse-rate.negative { color: var(--danger); }
+.warehouse-empty .warehouse-amount { color: #797971; }
+.warehouse-footer { margin-top: 16px; }
+
+@media (min-width: 890px) {
+  :is(#supply-threshold-form,#threshold-form,#periodic-transfer-form,#grant-form,#tile-editor) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  #policy-form, #alliance-internal { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #settings-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 1020px) {
+  .warehouse-groups, .build-catalog, .card-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 720px) {
+  .workspace { padding-inline: 0; }
+  .workspace .ledger { border-radius: 0; border-inline: 0; }
+  .ledger, #dialog { --gutter: 14px; font-size: 14px; }
+  .ledger > header { padding: 7px 10px 7px var(--gutter); }
+  #page-title { font-size: 18px; gap: 8px; }
+  #page-title :is(canvas,svg) { width: 28px; height: 28px; }
+  .tab-panel, #dialog-content { padding-block: 14px 20px; }
+  .tab-panel { margin-inline: 0; }
+  #dialog-content { max-height: calc(100dvh - 42px); }
+  #dialog-content h2 { font-size: 19px; }
+  #build-tabs { top: -14px; padding-right: 32px; }
+  .tabs { gap: 3px; flex-wrap: wrap; border: none; margin-bottom: 12px; }
+  .tabs button { padding: 8px 10px; font-size: 13px; flex-grow: 1; border-radius: 5px; border-bottom: 0; margin: 0; background: #f1e6c9; }
+  .tabs button.active { box-shadow: inset 0 -3px #d58b1a; }
+  .spaced { margin-top: 12px; }
+  .metrics { gap: 5px; }
+  .metrics .info-card { padding: 9px 6px; }
+  .metrics .value { font-size: 21px; }
+  .metrics p { font-size: 12px; }
+  .metrics h3 { font-size: 13px; }
+  .info-card, .shipment, .building-card { padding: 12px; }
+  .form-grid, .inline-form { gap: 10px; }
+  .warehouse-groups { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .warehouse-footer .outline { width: 100%; }
+  :is(.ledger,#dialog) :is(input, select, textarea) { font-size: 16px; }
+}
+@media (max-width: 540px) {
+  .build-catalog, .card-grid, .form-grid, #settings-fields { grid-template-columns: minmax(0,1fr); }
+  .form-grid > button, .inline-form > button { width: 100%; }
+  .inline-form > label { flex-basis: 100%; }
+  #color-form label { flex: 1; }
+  #color-form button { width: auto; }
+  #dialog-content > button + button { margin-inline-start: 0; }
+}

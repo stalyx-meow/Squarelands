@@ -1,4 +1,4 @@
-方域 · Squarelands / 1.2
+方域 · Squarelands
 =======================================
 
 【服主 / HOST】
@@ -6,20 +6,20 @@
    Extract the Server package and run Squarelands Server.
 2. 保存控制台首次显示的 root 密码，将局域网连接地址分享给玩家。
    Save the initial root password and share the LAN address with players.
-3. 同机游玩用 127.0.0.1:3210；停服后可备份存档或修改监听配置。
-   For local play use 127.0.0.1:3210. Stop the world before backups/config changes.
+3. 本机默认网址为 http://127.0.0.1:3210。停服后可备份存档或修改监听配置。
+   Open http://127.0.0.1:3210 on the host. Stop the world before backups or configuration changes.
 
 【玩家 / PLAYER】
-1. 解压 Client 包，运行 Squarelands Client（Linux: squarelands-client）。
-   Extract the Client package and run Squarelands Client.
-2. 填写服主提供的 IP 或域名，连接后注册或登录。
-   Enter the host's IP or domain, connect, then register or sign in.
-3. 首城免费，先保民生。升级增加领地容量，地块需手动解锁。
-   Your first city is free. Secure essentials; claim adjacent tiles manually.
-4. 语言按钮切换中文 / English；游戏右上角 ? 提供完整双语玩法手册。
-   Use the language button; ? opens the full bilingual in-game handbook.
-5. root 登录后在“管理 > 世界参数”调整各项数值，修改随存档保存。
-   Root can adjust numeric settings in Admin > World parameters.
+1. 在浏览器打开服主分享的网址，注册或登录。也可用 Squarelands Client 打开同一网页。
+   Open the host's URL in your browser and register or sign in. The optional Squarelands Client opens the same page.
+2. 点选无主平原、丘陵或高原，免费建立首城。升级后需手动解锁相邻地块。
+   Select unclaimed plains, hills or a plateau for your free first city. Claim adjacent tiles after upgrading.
+3. 从顶部切换城池、查看资源。使用底部导航管理城市或参与贸易。
+   Switch cities and check resources at the top. Manage cities and trade from the bottom bar.
+4. 右上角的书本按钮打开玩法手册。账号菜单可切换语言，查看更新内容。
+   Open the handbook with the book button. Use the account menu to change language or read release notes.
+5. root 可在账号菜单的“世界管理”中修改密码、调整世界参数。
+   Root can change the password and world settings from the account menu under Admin.
 
 【平台 / PLATFORM】
 Windows: 保留整个解压目录 / Keep the complete extracted folder.

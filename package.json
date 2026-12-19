@@ -8,21 +8,17 @@
   "scripts": {
     "start": "node server/index.js",
     "server": "node server/index.js",
-    "desktop": "node scripts/run-godot.mjs",
+    "desktop": "electron .",
     "server:app": "electron electron/server-main.cjs",
     "test": "node --test --test-concurrency=1",
     "check": "node scripts/check.mjs",
     "icons": "node scripts/icons.mjs",
     "pack": "node scripts/package.mjs all",
-    "pack:client": "node scripts/package-godot.mjs",
+    "pack:client": "node scripts/package.mjs client",
     "pack:server": "node scripts/package.mjs server",
-    "pack:all": "npm run pack:server && npm run pack:godot",
+    "pack:all": "node scripts/package.mjs all all",
     "checksums": "node scripts/checksums.mjs",
-    "pack:update": "node scripts/package-update.mjs",
-    "desktop:web": "electron .",
-    "pack:godot": "node scripts/package-godot.mjs",
-    "test:godot": "node scripts/godot-network-check.mjs && node scripts/godot-smoke.mjs",
-    "check:godot": "node scripts/check-godot.mjs"
+    "pack:update": "node scripts/package-update.mjs"
   },
   "engines": {
     "node": ">=24"

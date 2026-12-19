@@ -1,25 +1,25 @@
-# 2.0 原生客户端与 TCP
-
-主客户端已迁移到 `godot/`（Godot 4.7），见 [原生开发说明](godot/README.md) 和 [TCP 协议](docs/TCP_PROTOCOL.md)。`npm run desktop` 启动 Godot，`desktop:web` 保留旧 Electron；`pack:client`/`pack:godot` 导出原生包。`server/tcp.js` 提供长度分帧、连接会话和推送，调用与兼容 HTTP 相同的内存事务分发器，不使用 HTTP 网络代理。服务端代码更新仍沿用原有通用小包，不包含 Godot 引擎。
-
-以下为服务端与旧客户端架构说明，涉及 Electron 客户端的部分仅适用于兼容入口。
-
 # 开发、部署与发布
 
 日常游玩和图形控制台操作见 [README](readme.md)，经济参数与公式见 [GAMEPLAY](GAMEPLAY.md)。本文件面向开发者与命令行服主。
+
+## 本地运行网页版
+
+安装 Node.js 24+ 后，在仓库根目录执行 `npm start`，浏览器打开 [http://127.0.0.1:3210](http://127.0.0.1:3210)。同一进程提供网页、HTTP API、世界模拟和 SQLite 存档，无需额外构建前端或安装桌面依赖。修改 `client/` 下的网页代码后刷新浏览器即可查看效果。
 
 ## 技术结构
 
 | 模块 | 职责 |
 | --- | --- |
-| `electron/main.cjs` | 玩家客户端、服务器地址校验、健康检查、最近连接、隔离的远程游戏窗口 |
+| `client/` | 浏览器入口、地图与地块交互、游戏面板和手册 |
+| `electron/main.cjs` | 可选桌面窗口、服务器地址校验、健康检查、最近连接 |
 | `electron/server-main.cjs` | 本地图形服务端控制台、配置、存档位置、备份、退出管理 |
 | `electron/server-controller.cjs` | 后台服务进程、IPC 初始密码、状态、日志、安全停止 |
 | `electron/ui/` | 两种桌面应用的本地页面；不依赖外部网络资源 |
 | `server/index.js` | HTTP、scrypt 登录、Cookie 会话、SQLite、root 管理、健康检查 |
+| `server/tcp.js` | [兼容 TCP 接口](docs/TCP_PROTOCOL.md)，与 HTTP 共用游戏逻辑和存档 |
 | `server/game.js` | 权威模拟、建设、生产、人口、合约、运输、寻路与领地 |
 | `server/features.js` | 统一补货、阈值出售、城市收购与消息 |
-| `server/settings.js` | 421 项数值的默认值、范围与关联校验 |
+| `server/settings.js` | 439 项数值的默认值、范围与关联校验 |
 | `server/state.js` | 存档版本、迁移与库存校验 |
 | `server/routing.js` | 最小堆寻路与玩家通行覆盖 |
 | `shared/money.js` | 整数分计价与锁定结算金额 |
@@ -28,33 +28,33 @@
 | `shared/config.js` | 地形、建筑、价格与数值 |
 | `build/electron-builder.cjs` | 两种角色的打包白名单、图标、产物格式与命名 |
 | `scripts/` | 全文件语法检查、图标生成、跨平台构建、SHA-256 清单 |
-| `test/` | 规则与真实 HTTP / 子进程测试 |
+| `test/` | 规则、HTTP、TCP 和子进程测试 |
 
-发布包没有生产 npm 依赖。Electron 内置 Node.js 和 SQLite，游戏图形由 Canvas 程序绘制。服务端是权威状态源，客户端每 2 秒轮询同步。数据库默认每 2 秒落盘。账号/会话管理与世界保存使用同一个 SQLite 事务；保存失败时同时回滚 SQL 与内存。结算保存失败也恢复内存快照。
+地图由 Canvas 绘制，网页每 2 秒向服务端请求最新状态。数据库默认每 2 秒落盘。管理操作和世界保存使用同一个 SQLite 事务，保存失败时同时回滚 SQL 与内存。结算保存失败也恢复内存快照。
 
-## 源码运行
+## 可选的 Electron 应用
 
-需要 Node.js 24+。
+如需图形服务端控制台，先安装开发依赖。启动前请确保网页和 TCP 端口空闲。
 
 ```sh
 npm ci
 npm run server:app
 ```
 
-另一个终端：
+可以直接在浏览器打开控制台列出的网址。若希望使用独立的桌面窗口，在另一个终端运行以下命令。
 
 ```sh
 npm run desktop
 ```
 
-首次 Electron 安装失败时，先确认网络及代理，再运行 `npx install-electron --no`。`GAME_SERVER_URL` 可预填客户端地址；已成功保存过的最近地址优先，不会自动连接。
+桌面窗口加载与浏览器相同的网页。`GAME_SERVER_URL` 可预填连接地址，已成功保存过的最近地址优先，不会自动连接。
 
-## 无图形界面的服务端
+## 命令行服务端配置
 
-直接运行 Node.js 服务，不依赖 Electron 或图形桌面：
+以下示例对局域网开放网页，兼容 TCP 接口仅监听本机。
 
 ```sh
-HOST=0.0.0.0 PORT=3210 ROOT_PASSWORD='请替换为自己的强密码' npm run server
+HOST=0.0.0.0 PORT=3210 TCP_HOST=127.0.0.1 npm run server
 ```
 
 PowerShell：
@@ -62,7 +62,7 @@ PowerShell：
 ```powershell
 $env:HOST="0.0.0.0"
 $env:PORT="3210"
-$env:ROOT_PASSWORD="请替换为自己的强密码"
+$env:TCP_HOST="127.0.0.1"
 npm run server
 ```
 
@@ -70,12 +70,14 @@ npm run server
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | 监听地址；外部连接可用 `0.0.0.0` |
 | `PORT` | `3210` | HTTP 端口 |
+| `TCP_HOST` | 同 `HOST` | 兼容 TCP 接口的监听地址 |
+| `TCP_PORT` | 网页端口 + 1 | 兼容 TCP 接口的端口，网页无需访问 |
 | `DATA_DIR` | 项目 `data/` | SQLite 所在目录，建议绝对路径 |
 | `ROOT_PASSWORD` | 首次随机生成 | 仅首次创建 root 生效，随机密码打印在终端 |
 | `TRUSTED_PROXIES` | 空 | 逗号分隔的可信代理 IP/CIDR；仅信任这些来源转发的客户端 IP |
 | `COOKIE_SECURE` | 未开启 | 设置 `1` 后 Cookie 标为 Secure，供 HTTPS 反代使用 |
 
-图形服务端自己管理 `HOST`、`PORT` 和 Cookie 配置，固定使用随机 root 初始密码；不会继承 shell 中的 `ROOT_PASSWORD`。GUI 通过受限的本机 IPC 显示初始密码，而不是写入日志。
+图形服务端自己管理 `HOST`、`PORT`、`TCP_PORT` 和 Cookie 配置，固定使用随机 root 初始密码，不会继承 shell 中的 `ROOT_PASSWORD`。控制台通过本机 IPC 显示初始密码，日志中不记录密码。
 
 图形应用使用独立的用户数据目录。开发/测试可通过 `SQUARELANDS_USER_DATA` 指定用户数据位置，或通过 `DATA_DIR` 指定图形服务端的世界目录。发布包无需设置环境变量。
 
@@ -96,7 +98,7 @@ location / {
 
 仅代理在本机时可设置 `TRUSTED_PROXIES=127.0.0.1,::1`。有多级代理时列出实际受控的代理地址/CIDR，不要把任意公网地址设为可信。从右向左剥离可信代理链，遇到非可信地址停止。无此配置时不采信 X-Forwarded-For。
 
-客户端填 `https://game.example.com`。打开 GUI 的 Secure Cookie，或命令行设置 `COOKIE_SECURE=1`。必须保留 Host，才能通过同源写请求检查。当前不支持部署在 URL 子路径下；为游戏分配独立域名或根路径。代理、防火墙、证书与公网路由需由服主配置。
+在浏览器打开 `https://game.example.com`。使用 HTTPS 时打开 GUI 的 Secure Cookie，或命令行设置 `COOKIE_SECURE=1`。必须保留 Host，才能通过同源写请求检查。当前不支持部署在 URL 子路径下，请为游戏分配独立域名或根路径。代理、防火墙、证书与公网路由需由服主配置。
 
 不要在客户端输入框中附加路径、查询参数、账号密码，也不要为连接而关闭证书校验。客户端和浏览器在同一地址使用一致的 Cookie 登录体系。
 
@@ -142,14 +144,9 @@ SQUARELANDS_BUILD_PROXY=http://127.0.0.1:7892 npm run pack:all
 
 ## GitHub Actions
 
-`.github/workflows/release.yml` 配置 8 个任务：两种角色 × Windows x64、Linux x64、macOS arm64/x64。每个任务运行语法检查、测试及对应构建，将压缩包与校验和上传为 Actions Artifacts，保留 30 天。
+`.github/workflows/update.yml` 在推送 `v*` 标签或手动运行时检查代码、运行测试并打包网页与服务端。仅标签运行会创建或更新 GitHub Release，附上轻量更新包和校验文件。
 
-触发条件为 `v*` 标签或 `workflow_dispatch`。此工作流只构建、不创建 GitHub Release。正式发布可将本地已验证产物上传，或从工作流下载后再发布。
-
-```sh
-gh release create v1.1.0 --title 'Squarelands v1.1.0' --notes-file docs/RELEASE_NOTES_v1.1.0.md
-gh release upload v1.1.0 dist/client/*.zip dist/client/*.tar.gz dist/server/*.zip dist/server/*.tar.gz
-```
+`.github/workflows/release.yml` 手动构建可选桌面应用。默认构建服务端，也可选择客户端或两者。每种角色分别构建 Windows x64、Linux x64、macOS arm64/x64，将压缩包与校验和上传为 Actions Artifacts，保留 30 天。
 
 上传时客户端与服务端的 `SHA256SUMS.txt` 同名，需分别改名为 `SHA256SUMS-client.txt` 与 `SHA256SUMS-server.txt` 再作为附件上传。世界数据不提交 Git，也不包含在发行包中。
 
@@ -162,7 +159,7 @@ npm test
 
 测试创建临时存档与随机本地监听端口，结束后清理。范围包括：确定性地图、地形与矿藏约束、领地先占、建设/升级、人口与住房、生产投入、库存、现货托管与交付、合约退款赔付、关税/禁运、暂停计时、登录与角色权限、存档恢复、失败回滚、地址规范化，以及 GUI 后台进程启停与端口冲突。
 
-发行前还应启动**真正打包后的应用**验证，而不仅是 `electron .`。本次已在 macOS Apple 芯片上执行：
+网页发布前，在临时世界中用浏览器检查注册、登录、建城、切换城池、地块建造和贸易，同时验证桌面和手机窗口尺寸。发布桌面应用前还要验证打包结果。
 
 1. Client 包进入连接页，填写地址并打开远程登录页。
 2. 关闭游戏返回连接页，并保存最近地址。

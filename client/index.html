@@ -1,29 +1,108 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>方域 · Squarelands</title><link rel="stylesheet" href="/client/style.css"></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>方域 · Squarelands</title>
+  <link rel="stylesheet" href="/client/style.css">
+  <link rel="stylesheet" href="/client/panels.css">
+  <link rel="stylesheet" href="/client/market.css">
+</head>
 <body>
-  <div id="auth" class="auth-screen">
-    <canvas id="auth-map"></canvas><div class="auth-shade"></div>
-    <button class="language-toggle" data-language-switch data-no-i18n type="button">English</button><div class="auth-brand"><span class="brand-mark">▧</span> 方域 <small>SQUARELANDS</small></div>
-    <main class="auth-content"><div class="eyebrow">A WORLD OF YOUR OWN MAKING</div><h1>从一方土地，<br>到万家灯火。</h1><p>在河流与山脉之间安放第一座城。<br>让资源流动，让文明生长。</p><div class="auth-details"><span>程序生成世界</span><i></i><span>实时城市经营</span><i></i><span>玩家自由贸易</span></div></main>
-    <form id="auth-form" class="auth-card"><div class="eyebrow">WELCOME TO SQUARELANDS</div><h2 id="auth-title">回到你的世界</h2><p id="auth-description">登录账户，继续书写城市的故事。</p><label>用户名<input name="username" autocomplete="username" minlength="2" maxlength="20" required placeholder="输入用户名"></label><label>密码<input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="至少 8 位密码"></label><div id="auth-error" class="error"></div><button class="primary" type="submit" id="auth-submit">进入方域 <span>→</span></button><button id="auth-toggle" class="text-button" type="button">初次到访？创建账户 ↗</button><div class="auth-note">同一服务器的玩家共享一个持续运转的世界。</div></form>
-    <footer class="auth-footer">方域 / SQUARELANDS <span>一砖一瓦，皆为未来。</span></footer>
-  </div>
+  <main id="auth">
+    <div class="auth-tools">
+      <button class="language" type="button"><i data-icon="globe"></i><span data-language-switch data-no-i18n>English</span></button>
+      <button class="square" type="button" data-fullscreen title="全屏" aria-label="全屏"><i data-icon="expand"></i></button>
+    </div>
+    <h1 class="wordmark"><img src="/client/wordmark.svg" alt="方域 Squarelands"></h1>
+    <form id="auth-form" class="paper">
+      <div class="crest" aria-hidden="true"><canvas width="96" height="96" data-art="city"></canvas></div>
+      <h2 id="auth-title">欢迎回来</h2>
+      <label for="user">用户名</label>
+      <div class="field"><i data-icon="user"></i><input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="2" maxlength="20" required placeholder="输入用户名"></div>
+      <label for="pass">密码</label>
+      <div class="field"><i data-icon="lock"></i><input id="pass" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required placeholder="输入密码"><button type="button" id="reveal" aria-label="显示密码" aria-pressed="false"><i data-icon="eye"></i></button></div>
+      <div id="auth-error" class="danger" role="alert"></div>
+      <button class="primary" type="submit" id="auth-submit"><span>进入世界</span><i data-icon="play"></i></button>
+      <div class="switch-mode"><span>还没有账号？</span><button id="auth-toggle" type="button">注册账号</button></div>
+    </form>
+    <div class="version" data-no-i18n></div>
+  </main>
   <div id="game" hidden>
-    <header class="topbar"><div class="brand"><span class="brand-mark">▧</span><b>方域</b><span class="brand-en">SQUARELANDS</span></div><nav id="nav"><button data-tab="world" class="active">◈ 世界地图</button><button data-tab="cities">▥ 城市管理</button><button data-tab="inventory">▤ 仓储</button><button data-tab="market">⇄ 全球贸易</button><button data-tab="logistics">⌁ 运输网络</button><button data-tab="alliance">⚑ 联盟</button><button data-tab="messages">✉ 广播私信</button></nav><div class="account"><span id="connection" class="status-dot"></span><span id="username" data-no-i18n></span><button data-language-switch data-no-i18n title="Language / 语言" style="width:auto;border-radius:3px;padding:0 8px">English</button><button id="release-notes" title="更新内容">!</button><button id="help-button" title="玩法说明">?</button><button id="logout" title="退出登录">↗</button></div></header>
-    <div class="city-status-bar" id="resources"></div>
-    <div class="mobile-cities"><label>当前城池<select id="mobile-city"></select></label><button id="mobile-new-city" class="outline">＋ 开拓新城</button></div><main class="workspace">
-      <aside class="sidebar"><div class="eyebrow">YOUR EMPIRE</div><div class="sidebar-title">我的城邦 <span id="city-count">00</span></div><div id="city-list"></div><button id="new-city" class="outline full">＋ 开拓新城</button><div class="sidebar-section"><div class="eyebrow">WORLD OVERVIEW</div><div id="world-summary"></div></div><div class="sidebar-bottom"><div class="live-label"><span class="status-dot"></span> 世界正在运转</div><span>30 秒 / 生产周期</span><span id="world-seed"></span></div></aside>
-      <section class="main-content"><div class="page-heading"><div><div class="eyebrow" id="page-kicker">THE LIVING WORLD</div><h1 id="page-title">山河之间，皆有可能<span>探索 · 建设 · 生长</span></h1></div><div id="page-actions"><button class="outline" id="center-map">⌖ 返回城池</button></div></div>
-        <section id="world-panel" class="tab-panel"><div class="map-container"><canvas id="map"></canvas><div class="map-badge"><span class="status-dot"></span> 实时世界 <span id="map-coord">40 × 32</span></div><div class="map-hint" id="map-hint">点击地块查看详情 · 拖动探索 · 滚轮缩放</div><div class="map-tools"><button id="zoom-in" title="放大">＋</button><button id="zoom-out" title="缩小">−</button><button id="fit-map" title="查看全图">⌗</button></div><div id="found-banner" hidden>选择无主陆地建立城池 <button id="cancel-found">取消</button></div></div><div class="map-legend"><span><i style="background:#657e50"></i>平原</span><span><i style="background:#727851"></i>丘陵</span><span><i style="background:#9a8a65"></i>高原</span><span><i style="background:#798387"></i>山脉</span><span><i style="background:#50869a"></i>水域</span><span class="legend-right">□ 你的领地 <b>□</b> 其他城邦</span></div><div id="world-bottom" class="bottom-grid"></div></section>
+    <section id="world-panel" aria-label="世界地图">
+      <canvas id="map" tabindex="0" aria-label="世界地图"></canvas>
+      <div id="map-tools" class="tool-stack">
+        <button id="center-map" title="返回城池" aria-label="返回城池"><i data-icon="target"></i></button>
+        <button id="fit-map" title="查看全图" aria-label="查看全图"><i data-icon="expand"></i></button>
+        <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+        <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+      </div>
+      <div class="map-info">
+        <button id="world-info"><i data-icon="compass"></i><span id="map-coord" data-no-i18n></span></button>
+        <span id="map-hint">拖动探索 · 滚轮缩放</span>
+      </div>
+      <aside id="objective" class="paper" hidden></aside>
+      <div id="found-banner" hidden><span></span><button id="cancel-found">取消</button></div>
+      <aside id="tile-panel" class="paper" hidden>
+        <button class="close" id="close-tile" aria-label="关闭"><i data-icon="close"></i></button>
+        <div id="inspector"></div>
+      </aside>
+    </section>
+    <div class="workspace" hidden>
+      <main class="paper ledger">
+        <header><h2 id="page-title"></h2><button class="close" id="back-map" title="返回地图" aria-label="返回地图"><i data-icon="close"></i></button></header>
         <section id="cities-panel" class="tab-panel" hidden></section>
-        <section id="inventory-panel" class="tab-panel" hidden></section><section id="market-panel" class="tab-panel" hidden></section>
+        <section id="inventory-panel" class="tab-panel" hidden></section>
+        <section id="market-panel" class="tab-panel" hidden></section>
         <section id="logistics-panel" class="tab-panel" hidden></section>
-        <section id="alliance-panel" class="tab-panel" hidden></section><section id="messages-panel" class="tab-panel" hidden></section><section id="admin-panel" class="tab-panel" hidden></section>
-      </section>
-      <aside class="inspector"><div id="inspector"></div><div class="activity"><div class="section-heading">城邦动态 <span>LIVE</span></div><div id="events"></div></div></aside>
-    </main><footer class="game-footer"><span id="footer-status">已连接至世界服务器</span><span>方域 · SQUARELANDS <i>EARLY ACCESS / 1.3</i></span></footer>
+        <section id="alliance-panel" class="tab-panel" hidden></section>
+        <section id="messages-panel" class="tab-panel" hidden></section>
+        <section id="admin-panel" class="tab-panel" hidden></section>
+      </main>
+    </div>
+    <header class="hud">
+      <div class="city-picker">
+        <button id="choose-city" aria-expanded="false" aria-controls="city-menu">
+          <canvas width="64" height="64" data-art="city"></canvas><span id="current-city"></span><i data-icon="down"></i>
+        </button>
+        <div id="city-menu" class="paper popover" hidden>
+          <h3>我的城池</h3><div id="city-list"></div>
+          <button id="new-city" class="primary full"><i data-icon="plus"></i>开拓新城</button>
+        </div>
+      </div>
+      <div id="resources"></div>
+      <div class="utilities">
+        <button id="events-button" title="城邦动态" aria-label="城邦动态"><i data-icon="bell"></i></button>
+        <button id="help-button" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
+        <button id="profile" aria-expanded="false" aria-controls="user-menu" aria-label="账号菜单">
+          <i data-icon="user"></i><span id="username" data-no-i18n></span><span id="connection"></span><i data-icon="down"></i>
+        </button>
+        <div id="user-menu" class="paper popover" hidden>
+          <strong id="player" data-no-i18n></strong>
+          <button id="admin-nav" hidden><i data-icon="gear"></i>世界管理</button>
+          <button class="language"><i data-icon="globe"></i><span data-language-switch data-no-i18n>English</span></button>
+          <button data-fullscreen><i data-icon="expand"></i>全屏</button>
+          <button id="release-notes"><i data-icon="book"></i>更新内容</button>
+          <button id="logout" class="danger"><i data-icon="exit"></i>退出登录</button>
+        </div>
+      </div>
+    </header>
+    <div id="paused" hidden>世界已暂停</div>
+    <nav id="nav">
+      <button data-tab="world"><i data-sprite="world"></i>地图</button>
+      <button data-tab="cities"><canvas width="64" height="64" data-art="city"></canvas>城市</button>
+      <button data-tab="inventory"><i data-sprite="inventory"></i>仓储</button>
+      <button data-tab="market"><i data-sprite="market"></i>贸易</button>
+      <button data-tab="logistics"><i data-sprite="logistics"></i>运输</button>
+      <button data-tab="alliance"><i data-sprite="alliance"></i>联盟</button>
+      <button data-tab="messages"><i data-sprite="messages"></i>消息</button>
+    </nav>
   </div>
-  <dialog id="dialog"><div id="dialog-content"></div><button id="close-dialog" class="dialog-close" aria-label="关闭">×</button></dialog>
-  <div id="toasts" aria-live="polite"></div><script type="module" src="/client/app.js"></script>
-</body></html>
+  <dialog id="dialog">
+    <button id="close-dialog" class="close" aria-label="关闭"><i data-icon="close"></i></button>
+    <div id="dialog-content"></div>
+  </dialog>
+  <div id="toasts" aria-live="polite"></div>
+  <script type="module" src="/client/app.js"></script>
+</body>
+</html>

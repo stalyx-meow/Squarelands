@@ -1,28 +1,40 @@
 # Squarelands
 
-**A pixel-art multiplayer city builder and trading game. Native Godot client, authoritative Node.js server.**
+**Build cities, manage production and trade with friends in your browser.**
 
-[简体中文](readme.md) · [Native client](godot/README.md) · [TCP protocol](docs/TCP_PROTOCOL.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
+Found a city, refine ore, grow food and connect industrial centers by rail and air. Everyone on a server shares one persistent world.
 
-![Native Godot client](docs/native-preview.png)
+[简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
 
-## Version 2.0
+![World map in a browser](docs/preview.png)
 
-Godot 4.7 replaces the web-style client with a native 2D map, pixel terrain/buildings, repeated placement, territory borders, freight animations and keyboard controls. Inventory, markets, logistics, alliance membership, messages, city automation and root tools use native UI. Chinese and English are supported, with a bundled Chinese font.
+[Preview the sign-in screen](docs/web-login.png)
 
-The client uses a direct TCP connection, default **3211**, with framed JSON and pushed state every two seconds. Unchanged map tiles are cached. Existing accounts, saves and game rules remain compatible. The legacy web endpoint stays on **3210**; the Godot client requires the updated TCP server.
+## Join a world
 
-## Play
+Open the URL your host shares, such as `http://192.168.1.10:3210` or `https://game.example.com`. Register or sign in with your existing account on that server.
 
-Download the Windows x86_64, Linux x86_64 or macOS universal client from Releases. Extract before running. Windows/Linux require `Squarelands.pck` beside the executable; macOS stores it inside the app. Binaries are unsigned.
+- Found your first city for free on unclaimed plains, hills or a plateau. Secure food, water and housing early.
+- Drag to pan and use the mouse wheel or pinch to zoom. Select a tile to inspect its terrain, deposits, owner and available actions.
+- Switch cities and check resources at the top of the screen. Use the bottom navigation to manage inventory, trade, freight, alliances and messages.
 
-Existing v1.2.1 server launchers can install the new `.squarelands-update.gz`: stop, back up, install, restart. Their TCP port defaults to the web port plus one (3211 normally); old launchers may still show only the web URL. New launcher builds expose a separate TCP port setting.
+## Host a world
 
-Enter `192.168.1.10:3211`, `game.example.com:3211`, or `tls://game.example.com:3211`. Open/forward the TCP port; an HTTP reverse proxy does not forward raw TCP. For public deployments configure TLS certificates; see [deployment/protocol details](docs/TCP_PROTOCOL.md).
+Install **Node.js 24+**. Run the following command from the project root. The web game needs no desktop dependencies.
 
-## Controls
+```sh
+npm start
+```
 
-Drag or WASD to pan, mouse wheel to zoom, click to select. **B** opens construction, **Tab** inventory, **Esc** closes/cancels, **F11** toggles fullscreen. A selected build tool stays active for repeated placement. Cities are on the left, tile details on the right, command menus at the bottom.
+Open [http://127.0.0.1:3210](http://127.0.0.1:3210). The terminal shows the initial `root` password on first launch. Save it and change it in the admin panel. Players can register their own accounts.
+
+For LAN play, listen on all interfaces for web traffic and keep the compatibility TCP service on the host.
+
+```sh
+HOST=0.0.0.0 TCP_HOST=127.0.0.1 npm start
+```
+
+In Windows PowerShell, run `$env:HOST="0.0.0.0"` and `$env:TCP_HOST="127.0.0.1"` before `npm start`. Share the URL with your computer’s LAN IP in place of `127.0.0.1`. For public hosting, configure an [HTTPS reverse proxy](DEVELOPMENT.md#https-反向代理示例). Browsers use port **3210** by default and never need access to the [compatibility TCP service](docs/TCP_PROTOCOL.md) on port 3211.
 
 ## Rules
 
@@ -32,22 +44,17 @@ Rail carries 250 units per worker, air 500, normal freight 50. Eligible affordab
 
 Alliances support invitations, applications and approval, removal, departure, administrators, internal discounts/tariffs and external embargoes. Broadcasts are public, whispers private, alliance chat current-member-only. Freight visibility is restricted to participants, including root. Root can edit accounts, tiles and buildings, and adjust 439 world settings.
 
-## Development
+## Development and optional desktop apps
 
-Node.js 24+ and Godot 4.7 stable are required. Set `GODOT` if the executable is not on PATH; macOS detects `/Applications/Godot.app`.
+- `npm run check` checks JavaScript syntax. `npm test` covers game rules, persistence, HTTP and TCP.
+- Run `npm ci` for Electron development. Use `npm run server:app` for the graphical server console or `npm run desktop` to open the web game in a desktop window.
+- `npm run pack:client` packages the desktop window. `npm run pack:server` packages the server console.
+- `npm run pack:update` bundles the website, shared rules and server code. Stop and back up the world before installing a trusted `.squarelands-update.gz` in the console. Players can refresh their tabs after the server restarts.
 
-```sh
-npm ci
-HOST=0.0.0.0 PORT=3210 TCP_PORT=3211 npm start
-npm run desktop
-```
+## Saves and license
 
-`npm test` checks game rules, persistence and both transports. `npm run check:godot` validates scripts; `npm run test:godot` runs a real native client against a disposable TCP server. `npm run pack:godot` exports Windows/Linux/macOS with matching official templates. `npm run pack:update` makes the small server update. Legacy Electron UI remains available via `npm run desktop:web`.
+The server stores accounts and world state in `game.sqlite`. The command line uses `data/` by default. The graphical console uses a separate world folder. Check the folder when reusing an existing save and run only one server per database.
 
-Install future cross-platform `.pck` updates through Local updates on the login screen (also available in Guide); restart to apply or restore bundled resources. Updates live outside signed application bundles, avoiding another runtime download. [Update instructions](godot/README.md#后续客户端小更新). Server and client update formats are distinct.
+The current version retains schema 2. Stop the server and back up the entire world directory before upgrading. Keep existing `backup-before-v130-*.sqlite` files. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
 
-## Saves and licenses
-
-Accounts/world remain in server `game.sqlite`. Stop the server and back up the whole world directory before upgrading. Version 2.0 retains schema 2; switching clients does not migrate or reset saves. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
-
-Source: [MIT](LICENSE). Noto Sans SC: [SIL OFL](godot/assets/OFL.txt). Godot Engine: MIT; retain engine copyright/license notices in exported distributions.
+The source code is available under the [MIT license](LICENSE).

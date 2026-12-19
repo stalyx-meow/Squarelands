@@ -1,0 +1,201 @@
+import {RESOURCES} from '/shared/config.js';
+import {buildingDefinition} from '/shared/building-stats.js';
+import {drawTile, drawBuilding} from './atlas.js';
+
+const neighbors = (x,y) => [[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
+const water = terrain => ['river','lake','ocean'].includes(terrain);
+const at = (x,y) => item => item.x===x && item.y===y;
+const row = (label,value) => `<div class="detail-row">${label}<strong>${value}</strong></div>`;
+const button = (id,label,style='primary') =>
+  `<button type="button" class="${style} full spaced" id="${id}">${label}</button>`;
+
+export function installTile({
+  $, getState, current, escape, number, act, api, openDialog, closeDialog, toast, language,
+  now, duration, empire, showTab, costText, productionText, clientBuildingCost,
+  upgradeDialog, demolishDialog, onFounded
+}) {
+  const t = (zh,en) => language()==='en' ? en : zh;
+  const own = () => getState().cities.filter(c=>c.owner===getState().user.id);
+  const delay = time => duration((time-now())/1000);
+  function tileAt(x,y) {
+    const w=getState().world, i=x-w.minX, j=y-w.minY;
+    if (i>=0 && i<w.width && j>=0 && j<w.height) return w.tiles[j*w.width+i];
+  }
+  function nearWater(x,y) {
+    return neighbors(x,y).some(([i,j])=>['river','lake'].includes(tileAt(i,j)?.terrain));
+  }
+  function foundingIssue(x,y) {
+    const s=getState(), cities=own();
+    if (!['plain','hill','plateau'].includes(tileAt(x,y)?.terrain))
+      return t('请在平原、丘陵或高原选址。','Choose plains, hills or a plateau.');
+    if (s.claims[`${x},${y}`]) return t('此地已有归属。','This tile is already claimed.');
+    if (s.cities.some(c=>Math.max(Math.abs(c.x-x),Math.abs(c.y-y))<=2))
+      return t('距离其他城池中心至少需要 3 格。','Choose a tile at least 3 spaces from other city centers.');
+    if (cities.length>=s.settings.rules.maxCities) return t('已达城池上限。','City limit reached.');
+    if (cities.length && cities.every(c=>c.readyAt))
+      return t('请等第一座城池建成后再开拓。','Wait for your first city to finish construction.');
+    return '';
+  }
+
+  function foundDialog(x,y) {
+    const issue=foundingIssue(x,y);
+    if (issue) return toast(issue,true);
+    const {rules,terrains}=getState().settings;
+    const cities=own().filter(c=>!c.readyAt);
+    openDialog(`<h2>${t('建立新城','Found a city')}</h2>
+      <p>${terrains[tileAt(x,y).terrain].name} · ${x}, ${y} · ${t('工期','Build time')} ${duration(rules.foundingSeconds)}</p>
+      <form id="found-form">
+        <label>${t('城池名称','City name')}<input name="name" maxlength="18" required autofocus placeholder="${t('例如：青川','e.g. Brightwater')}"></label>
+        ${cities.length ? `<label>${t('提供物资的城池','Supply city')}<select name="sourceCityId">
+          ${cities.map(c=>`<option value="${c.id}" ${c.id===current()?.id?'selected':''} data-no-i18n>${escape(c.name)}</option>`).join('')}
+        </select></label>
+        <div class="form-note">${costText(rules.foundingCost)}<br>${t('需要空闲工人','Available workers needed')} ${rules.foundingWorkers}</div>` :
+        `<div class="form-note">${t('首城免费，初始居民','Free first city. Starting population')} ${rules.startPopulation}
+          <br>${t('建城后，选择领地内的空地建造粮田、风电和水厂。','Then select land in your territory to build farms, wind power and waterworks.')}</div>`}
+        <p class="danger" role="alert" hidden></p>
+        <button class="primary full">${t('确认建城','Found city')}</button>
+      </form>`);
+    const form=$('#found-form'), submit=form.querySelector('button'), error=form.querySelector('[role=alert]');
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (submit.disabled) return;
+      const p=Object.fromEntries(new FormData(form));
+      p.name=p.name.trim();
+      const message=foundingIssue(x,y) || (!p.name && t('请输入城池名称。','Enter a city name.'));
+      if (message) {error.hidden=false; error.textContent=message; return;}
+      submit.disabled=true;
+      try {
+        const result=await api('/api/action',{action:'found',x,y,...p});
+        await onFounded(result.result);
+      } catch (err) {
+        error.hidden=false;
+        error.textContent=err.message;
+        submit.disabled=false;
+      }
+    };
+  }
+
+  function unclaimed(x,y) {
+    const s=getState(), city=current(), rules=s.settings.territory;
+    const bordering=city && neighbors(x,y).some(([i,j])=>s.claims[`${i},${j}`]===city.id);
+    let html='';
+    if (bordering) {
+      if (city.readyAt) return `<p>${t('城池奠基中','Founding city')} · ${delay(city.readyAt)}</p>`;
+      if (city.territoryUsed>=city.territoryCapacity) {
+        html=`<p class="muted">${t('领地已满，升级城池可增加上限。','No free claims. Upgrade the city to expand.')}</p>`+
+          button('inspect-city',t('管理城池','Manage city'),'outline');
+      } else {
+        html=button('unlock-tile',t('解锁为当前城池领地','Claim for current city'))+
+          `<p class="muted">${escape(city.name)} · ${costText({money:rules.unlockMoney,wood:rules.unlockWood,stone:rules.unlockStone})}</p>`;
+      }
+    }
+    const issue=foundingIssue(x,y);
+    if (!issue) html+=button('inspect-found',t('在此建立城池','Found city here'),html?'outline':'primary');
+    else if (!bordering) html=`<p class="muted">${issue}</p>`;
+    return html;
+  }
+
+  function render(x,y) {
+    const s=getState(), tile=tileAt(x,y), panel=$('#inspector');
+    if (!tile) {panel.replaceChildren(); return;}
+    const {terrains,buildings,rules,economy}=s.settings, terrain=terrains[tile.terrain];
+    const claim=s.cities.find(c=>c.id===s.claims[`${x},${y}`]), mine=claim?.owner===s.user.id;
+    const building=claim?.buildings.find(at(x,y)), center=claim && at(x,y)(claim);
+    const title=center?escape(claim.name):building?buildings[building.type].name:terrain.name;
+    const bonus=Object.entries(terrain.bonus).map(([k,v])=>`${buildings[k]?.name || t('采矿','Mining')} × ${v}`);
+    if (!water(tile.terrain) && nearWater(x,y))
+      bonus.push(t('临水农田','Waterside farms')+' +'+Math.round(economy.waterFarmBonus*100)+'%');
+    if (water(tile.terrain)) bonus.push(t('水面可铺设铁路，不能建造建筑。','Water supports railways, but no buildings.'));
+    let actions='';
+    if (center) {
+      actions=row(t('城市等级','City level'),`Lv.${claim.level}`)+row(t('居民人口','Population'),number(claim.population));
+      if (claim.readyAt) actions+=row(t('城池奠基中','Founding city'),delay(claim.readyAt));
+      if (mine) actions+=button('inspect-city',t('管理城池','Manage city'));
+    } else if (building) {
+      actions=row(t('建筑等级','Building level'),`Lv.${building.level} / ${rules.maxBuildingLevel}`)+
+        `<p class="muted">${productionText(buildingDefinition(buildings[building.type],building),building.level)}</p>`;
+      if (building.readyAt) actions+=row(t('施工中','Construction'),delay(building.readyAt));
+      if (mine) {
+        if (!building.readyAt && building.level<rules.maxBuildingLevel) actions+=button('inspect-upgrade',t('升级建筑','Upgrade'));
+        if (!building.readyAt && ['farm','vegetableFarm'].includes(building.type))
+          actions+=button('convert-farm',t('切换粮田 / 蔬菜田','Switch crop'),'outline');
+        actions+=button('inspect-demolish',t('拆除','Demolish'),'text-button danger');
+      }
+    } else if (mine) {
+      if (claim.readyAt) actions=row(t('城池奠基中','Founding city'),delay(claim.readyAt));
+      else if (!water(tile.terrain)) actions=button('inspect-build',t('在此建造','Build here'));
+    } else if (!claim) actions=unclaimed(x,y);
+    const focus=panel.contains(document.activeElement)?document.activeElement.id:null;
+    panel.innerHTML=`
+      <div class="tile-preview"><canvas id="tile-canvas" width="300" height="96"></canvas><span class="tile-coord">${x}, ${y}</span></div>
+      <div class="tile-title"><h2>${title}</h2><span class="tag">${mine?t('我的领地','Mine'):claim?t('他人领地','Claimed'):t('无主土地','Unclaimed')}</span></div>
+      ${center||building?row(t('地形','Terrain'),terrain.name):''}
+      ${tile.deposit?row(t('矿藏','Deposit'),RESOURCES[tile.deposit][0]):''}
+      ${claim&&!center?row(t('所属城池','City'),escape(claim.name)):''}
+      ${claim&&!mine?row(t('领主','Owner'),escape(claim.ownerName)):''}
+      ${bonus.length?`<div class="buff-box">${bonus.join(' · ')}</div>`:''}
+      ${actions}`;
+    const preview=$('#tile-canvas').getContext('2d');
+    drawTile(preview,tile,0,0,300,96);
+    if (building||center) drawBuilding(preview,building?.type||'city',150,48,80,building?.level||claim.level,mine);
+    $('#inspect-found')?.addEventListener('click',()=>foundDialog(x,y));
+    $('#inspect-city')?.addEventListener('click',()=>showTab('cities'));
+    $('#inspect-build')?.addEventListener('click',()=>buildDialog(claim,x,y));
+    $('#inspect-upgrade')?.addEventListener('click',()=>upgradeDialog(claim,building));
+    $('#inspect-demolish')?.addEventListener('click',()=>demolishDialog(claim,building));
+    $('#convert-farm')?.addEventListener('click',()=>act('convertFarm',{cityId:claim.id,buildingId:building.id}));
+    $('#unlock-tile')?.addEventListener('click',()=>act('unlock',{cityId:current().id,x,y}));
+    empire.inspector(x,y,claim);
+    if (mine) {
+      $('#rail-action').disabled=!!claim.readyAt;
+      if ($('#tile-transfer')) $('#tile-transfer').hidden=!!building?.readyAt || !neighbors(x,y).some(([i,j])=>
+        s.cities.some(c=>c.id===s.claims[`${i},${j}`] && c.owner===s.user.id && c.id!==claim.id));
+      if ($('#tile-abandon')) $('#tile-abandon').hidden=!!building || !!s.rails[`${x},${y}`];
+    }
+    if (focus) document.getElementById(focus)?.focus({preventScroll:true});
+  }
+
+  function buildDialog(city,x,y,category='全部') {
+    const s=getState(), tile=tileAt(x,y), c=s.cities.find(v=>v.id===city.id);
+    if (!tile || !c || c.owner!==s.user.id || s.claims[`${x},${y}`]!==c.id || c.readyAt ||
+        at(x,y)(c) || c.buildings.some(at(x,y)) || water(tile.terrain))
+      return toast(t('请在已建成的城池中选择空地。','Choose empty land in a completed city.'),true);
+    const {rules,buildings,terrains}=s.settings;
+    const wet=nearWater(x,y);
+    const issue=d=>d.deposit && d.deposit!==tile.deposit ? t('需要矿藏','Deposit required')+' · '+RESOURCES[d.deposit][0]
+      : d.waterSource && !wet ? t('需紧邻河流或湖泊','Needs adjacent fresh water') : '';
+    const options=Object.entries(buildings).map(([type,d])=>{
+      const cost=clientBuildingCost(type), reason=issue(d);
+      const short=Object.entries(cost).some(([k,v])=>c.stock[k]<v);
+      const bonus=terrains[tile.terrain].bonus[d.mine?'mine':type==='vegetableFarm'?'farm':type] || 1;
+      const priority=reason?4:short?3:d.deposit||d.waterSource?0:bonus>1?1:2;
+      return {type,d,cost,reason,short,priority};
+    }).filter(({d,reason,short})=>category==='全部' || (category==='可建造'?!reason&&!short:d.category===category))
+      .sort((a,b)=>a.priority-b.priority);
+    const categories=['全部','可建造','生产','采矿','城市','民生','工业','设施'];
+    const idle=c.constructionAvailable>=rules.constructionWorkers;
+    openDialog(`<h2>${t('建造设施','Construction')}</h2>
+      <p>${escape(c.name)} · ${terrains[tile.terrain].name} · ${x}, ${y}</p>
+      <p class="${idle?'muted':'danger'}">${t('施工人力可用 / 所需','Builders available / needed')} ${c.constructionAvailable} / ${rules.constructionWorkers}</p>
+      <div class="tabs spaced" id="build-tabs">${categories.map(key=>
+        `<button data-category="${key}" class="${category===key?'active':''}" aria-pressed="${category===key}">${key==='可建造'?t('材料齐备','In stock'):key}</button>`).join('')}</div>
+      <div class="build-catalog">${options.map(({type,d,cost,reason,short})=>
+        `<button class="building-card${reason?' unavailable':''}" data-build="${type}" ${reason||!idle?'disabled':''}>
+          <h3><canvas width="48" height="48" data-art="${type}"></canvas>${d.name}<small>${duration(d.time)}</small></h3>
+          <p>${productionText(d)}</p><p class="cost">${costText(cost)}</p>
+          ${reason?`<p class="danger">${reason}</p>`:short?`<p class="muted">${t('物资不足，点击查看补给方式','Short on supplies. View options.')}</p>`:''}
+        </button>`).join('')||`<p class="muted">${t('当前没有材料齐备的项目。选择“全部”查看缺少的物资。','Select All for supply options.')}</p>`}</div>`);
+    $('#build-tabs').onclick=e=>{
+      const b=e.target.closest('[data-category]');
+      if (b) buildDialog(c,x,y,b.dataset.category);
+    };
+    $('.build-catalog').onclick=async e=>{
+      const b=e.target.closest('[data-build]');
+      if (!b || b.disabled) return;
+      b.disabled=true;
+      if (await act('build',{cityId:c.id,x,y,type:b.dataset.build},t('施工已开始','Construction started'))) closeDialog();
+      else b.disabled=false;
+    };
+  }
+  return {render,foundDialog,buildDialog};
+}
