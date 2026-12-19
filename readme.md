@@ -4,7 +4,22 @@
 
 从一座城起步，开采矿产、发展农业和工业，再用铁路和航空连接各城。所有玩家共享一个持续运行的世界，账号和进度保存在服主的服务器上。
 
-[English](README.en.md) · [玩法手册](GAMEPLAY.md) · [开发与部署](DEVELOPMENT.md) · [发行版](https://github.com/stalyx-meow/Squarelands/releases)
+[English](README.en.md) · [玩法手册](GAMEPLAY.md) · [更新计划](docs/NEXT_STEPS.md) · [开发与部署](DEVELOPMENT.md) · [发行版](https://github.com/stalyx-meow/Squarelands/releases)
+
+## 下载完整包
+
+**自己玩或开服只需下载 Server。** 包内已有游戏网页、服务端控制台和运行环境，无需另装 Node.js。解压后运行 Squarelands Server，启动世界，点击「打开游戏 / 管理页面」。其他玩家用浏览器打开你分享的网址即可。
+
+| 系统 | 开服和单人游玩 | 桌面窗口（可选） |
+| --- | --- | --- |
+| Windows x64 | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-win-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-win-x64.zip) |
+| macOS（Apple 芯片） | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-arm64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-arm64.zip) |
+| macOS（Intel） | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-x64.zip) |
+| Linux x64（需图形桌面） | [Server tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-linux-x64.tar.gz) | [Client tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-linux-x64.tar.gz) |
+
+每次推送到 `main`，全部检查和构建成功后，上面的链接就会指向新的[预发布版](https://github.com/stalyx-meow/Squarelands/releases/tag/continuous)。可下载 [SHA-256 校验清单](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/SHA256SUMS.txt)核对文件。`v*` 标签对应的[正式版](https://github.com/stalyx-meow/Squarelands/releases)单独保留。
+
+**升级前请停服并备份世界。** 已安装的轻量更新会优先于完整包内的代码。要使用新包内置代码，请在停服时点击「回退代码」直至按钮变灰，再启动世界。
 
 ![方域网页版世界地图](docs/preview.png)
 
@@ -18,7 +33,7 @@
 - 拖动地图探索，用滚轮或双指缩放。点选地块可查看地形、矿藏、归属和可用操作。
 - 从顶部切换城池、查看资源，从底部导航进入仓储、贸易、运输、联盟和消息等功能。
 
-## 自己开服
+## 从源码开服
 
 安装 **Node.js 24+**，在项目根目录运行以下命令。网页和服务端都使用项目自带的代码，无需安装桌面依赖。
 

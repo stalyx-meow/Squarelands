@@ -4,7 +4,22 @@
 
 Found a city, refine ore, grow food and connect industrial centers by rail and air. Everyone on a server shares one persistent world.
 
-[简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
+[简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Roadmap (Chinese)](docs/NEXT_STEPS.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
+
+## Download the full game
+
+**For solo play or hosting, download Server only.** It includes the web game, server console and runtime. Extract the archive, run Squarelands Server, start the world and open the game from the console. Friends can join in a browser using the URL you share.
+
+| Platform | Solo play and hosting | Optional desktop window |
+| --- | --- | --- |
+| Windows x64 | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-win-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-win-x64.zip) |
+| macOS (Apple silicon) | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-arm64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-arm64.zip) |
+| macOS (Intel) | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-x64.zip) |
+| Linux x64 (desktop) | [Server tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-linux-x64.tar.gz) | [Client tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-linux-x64.tar.gz) |
+
+After each push to `main` passes all checks and builds, these links point to the new [prerelease](https://github.com/stalyx-meow/Squarelands/releases/tag/continuous). Use the [SHA-256 checksums](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/SHA256SUMS.txt) to verify your download. [Versioned releases](https://github.com/stalyx-meow/Squarelands/releases) for `v*` tags remain available separately.
+
+**Stop the world and back it up before upgrading.** Installed lightweight updates take precedence over bundled code. To use the new package’s code, keep the world stopped and click **Roll back code** until the button is disabled. Then start the world.
 
 ![World map in a browser](docs/preview.png)
 
@@ -18,7 +33,7 @@ Open the URL your host shares, such as `http://192.168.1.10:3210` or `https://ga
 - Drag to pan and use the mouse wheel or pinch to zoom. Select a tile to inspect its terrain, deposits, owner and available actions.
 - Switch cities and check resources at the top of the screen. Use the bottom navigation to manage inventory, trade, freight, alliances and messages.
 
-## Host a world
+## Host from source
 
 Install **Node.js 24+**. Run the following command from the project root. The web game needs no desktop dependencies.
 

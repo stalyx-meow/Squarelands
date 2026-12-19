@@ -11,6 +11,7 @@
     "desktop": "electron .",
     "server:app": "electron electron/server-main.cjs",
     "test": "node --test --test-concurrency=1",
+    "test:web": "node scripts/web-smoke.mjs",
     "check": "node scripts/check.mjs",
     "icons": "node scripts/icons.mjs",
     "pack": "node scripts/package.mjs all",
@@ -24,8 +25,10 @@
     "node": ">=24"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "electron": "42.11.16",
-    "electron-builder": "26.15.3"
+    "electron-builder": "26.15.3",
+    "playwright-core": "1.65.1"
   },
   "author": "Squarelands contributors",
   "license": "MIT"

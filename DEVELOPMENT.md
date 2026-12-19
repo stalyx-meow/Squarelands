@@ -123,7 +123,7 @@ node scripts/package.mjs all mac arm64
 
 - macOS 必须在 macOS 构建。Windows ZIP 与 Linux tar.gz 不需要安装器工具链，可在本次 macOS 环境交叉生成。
 - 本次产物是便携应用，不包含 NSIS、DMG 或 DEB 安装向导。
-- 构建不自动签名、不公证、不自动发布到外部服务。
+- 本地构建不签名、不公证，也不会自动上传。
 - 客户端包仅带连接页及桌面逻辑，游戏 UI 由目标服务端提供。服务端包带控制台、后端、共享规则和游戏网页。
 - 文件白名单排除开发依赖、测试、构建缓存、世界数据库、账号与本机配置。
 - 每个包内附 `QUICKSTART.txt`（macOS 位于 `.app/Contents` 内）。
@@ -144,17 +144,26 @@ SQUARELANDS_BUILD_PROXY=http://127.0.0.1:7892 npm run pack:all
 
 ## GitHub Actions
 
-`.github/workflows/update.yml` 在推送 `v*` 标签或手动运行时检查代码、运行测试并打包网页与服务端。仅标签运行会创建或更新 GitHub Release，附上轻量更新包和校验文件。
+[检查、打包与发布](.github/workflows/release.yml)使用 Node.js 24。检查和打包任务仅有仓库读取权限，只有推送到 `main` 或新建 `v*` 标签时的发布任务可以写入 Releases。工作流使用 GitHub 自动提供的令牌。
 
-`.github/workflows/release.yml` 手动构建可选桌面应用。默认构建服务端，也可选择客户端或两者。每种角色分别构建 Windows x64、Linux x64、macOS arm64/x64，将压缩包与校验和上传为 Actions Artifacts，保留 30 天。
+| 触发方式 | 产物与发布位置 |
+| --- | --- |
+| PR、普通分支推送 | 语法、游戏规则、Chrome 网页测试和轻量打包检查。分支推送另保留轻量包。 |
+| 推送到 `main` | 检查通过后并行构建四个平台，在 [continuous 预发布版](https://github.com/stalyx-meow/Squarelands/releases/tag/continuous) 更新附件。[下载表](readme.md#下载完整包)的链接固定。 |
+| 推送新的 `v*` 标签 | 同样的检查和完整构建，在该标签下单独创建版本发行页。请先同步 `package.json` 和锁文件中的版本号。已有正式版不会被覆盖。 |
+| 在 Actions 手动运行 | 可选 `all`、`server`、`client` 或仅 `update`。只生成工作流附件，不改动 Releases。 |
 
-上传时客户端与服务端的 `SHA256SUMS.txt` 同名，需分别改名为 `SHA256SUMS-client.txt` 与 `SHA256SUMS-server.txt` 再作为附件上传。世界数据不提交 Git，也不包含在发行包中。
+Windows x64、Linux x64、macOS arm64 和 macOS x64 分别生成 Server 和 Client。`scripts/check-portable.mjs` 检查可执行文件和应用内资源。主机系统与目标架构相同时，还使用包内运行时在临时目录启动世界、请求健康检查和首页，再安全停服。Intel Mac 包在 Apple 芯片主机交叉构建，仍需实机验证。
+
+`scripts/publish-release.sh` 检查八份压缩包，合并轻量包并为九份文件生成 `SHA256SUMS.txt`。同一分支的发布任务串行执行，发布前核对 `main` 最新提交，避免较早的构建覆盖新版。`continuous` 是保留给自动构建的可移动标签。下载正式版时请使用相应的版本标签。Actions 临时附件保留 7 天，Releases 上的下载不受此限制。升级前停服并备份整个世界目录，已有轻量更新会优先于包内代码加载。
 
 ## 验证
 
 ```sh
 npm run check
 npm test
+# 安装开发依赖并确保本机已有 Google Chrome 后运行
+npm run test:web
 ```
 
 测试创建临时存档与随机本地监听端口，结束后清理。范围包括：确定性地图、地形与矿藏约束、领地先占、建设/升级、人口与住房、生产投入、库存、现货托管与交付、合约退款赔付、关税/禁运、暂停计时、登录与角色权限、存档恢复、失败回滚、地址规范化，以及 GUI 后台进程启停与端口冲突。
@@ -179,7 +188,7 @@ npm test
 
 ## 轻量代码包
 
-`npm run pack:update` 生成 `dist/update/*.squarelands-update.gz` 与 SHA256SUMS。包包含 server/client/shared，使用 gzip 压缩的 JSON 清单、逐文件 SHA-256，最多 32 MiB 解压数据；不包含存档、依赖和 Electron。服务端安装到 userData/code-updates，原子切换 active.json；停止服务端后安装/回退。修改原生控制台或运行时仍须构建完整服务端。标签工作流仅发布小包；完整桌面工作流手动运行。
+`npm run pack:update` 生成 `dist/update/*.squarelands-update.gz` 与 SHA256SUMS。包包含 server/client/shared，使用 gzip 压缩的 JSON 清单、逐文件 SHA-256，最多 32 MiB 解压数据；不包含存档、依赖和 Electron。服务端安装到 userData/code-updates，原子切换 active.json；停止服务端后安装/回退。修改原生控制台或运行时仍须构建完整服务端。轻量包和完整包会随主分支和版本标签一起发布。
 
 ## 1.3 扩展
 
