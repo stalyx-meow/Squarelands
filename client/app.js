@@ -1,6 +1,10 @@
+import { installTutorial } from './tutorial.js';
+import { displayedTime, installClock, updateClock } from './clock.js';
 import { abandonDialog } from './abandon.js';
+import { installBots } from './bots.js';
 import { installEconomy } from './economy.js';
-import { installPlanning } from './planning.js';
+import { installPlanning, storageLabel, storagePreview } from './planning.js';
+import { previewPlan } from '/shared/planning.js';
 import { installCargo } from './cargo.js';
 import { installMap } from './map.js';
 import { installTile } from './tile.js';
@@ -24,9 +28,9 @@ const clientBuildingCost=(type,level=1)=>Object.fromEntries(Object.entries(BUILD
 const costText=cost=>Object.entries(cost).map(([k,v])=>`${RESOURCES[k][0]} ${Number(v.toFixed(2)).toLocaleString()}`).join(' · ');
 
 let state=null, cityId=null, selected=null, tab='world', section='overview', mode=null;
-let register=false, lastPoll=0, serverOffset=0, sessionKnown=true;
+let register=false, lastPoll=0, sessionKnown=true;
 const drafts=new Map(), session=new SessionRequests();
-const now=()=>Date.now()+serverOffset;
+const now=()=>displayedTime(state,lastPoll);
 const ownCities=()=>state?.cities.filter(c=>c.owner===state.user.id)||[];
 const current=()=>ownCities().find(c=>c.id===cityId)||ownCities()[0];
 const cityBy=id=>state.cities.find(c=>c.id===id);
@@ -36,6 +40,7 @@ const t=(zh,en)=>language()==='en'?en:zh;
 const dialog=$('#dialog');
 const closeDialog=()=>dialog.close();
 const ui={$,escape,number,act,api,openDialog,closeDialog,refresh,getState,current,language,toast,showTab,now,duration};
+const bots=installBots(ui);
 const empire=installEmpire(ui);
 const features=installFeatures(ui);
 const market=installMarket({...ui,cityBy,empty,startFound});
@@ -49,7 +54,14 @@ const locale=globalThis.SquarelandsI18n.install({
   onChange:()=>{closeMenus();render();if(tab==='admin')renderAdmin();}
 });
 const economy=installEconomy({...ui,drafts});
-const planning=installPlanning({...ui,map,clearSelection:()=>{selected=mode=null;render();}});
+const planning=installPlanning({...ui,map,pickBuilding:tile.pickBuilding,clearSelection:()=>{selected=mode=null;render();}});
+const tutorial=installTutorial({...ui,startFound,chooseBuild,openPlan:type=>{
+  selected=mode=null;
+  showTab('world');
+  map.centerCity();
+  if(type)planning.startBuild(type);
+  else if(!planning.active())$('#open-planning').click();
+}});
 const renderLogistics=installCargo({...ui,cityBy,ownCities});
 $('.version').textContent='Squarelands  v'+VERSION;
 function toast(message,error=false){
@@ -76,7 +88,7 @@ dialog.addEventListener('click',e=>{
   if(e.target===dialog && (e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom))closeDialog();
 });
 async function api(url,data){const response=await fetch(url,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});const result=await response.json();if(!response.ok){const error=new Error(result.error||'请求失败');error.status=response.status;error.shortage=result.shortage;throw error;}return result;}
-async function act(action,p={},message='操作已完成'){try{const result=await api('/api/action',{action,...p});session.invalidate();if(result.result?.pending)toast('正在自动调配物资，到货后执行');else if(message)toast(message);const formFor={policy:p.playerId?'player-policy':'policy-form',threshold:'threshold-form',constructionReserve:'builders-form',transportReserve:'freight-reserve-form',supplyThreshold:'supply-threshold-form',transferRule:'periodic-transfer-form',sellCity:'sale-form'}[action];if(formFor)drafts.delete(`${p.cityId}:${formFor}`);await refresh();return true;}catch(error){if(error.shortage&&!p.shortageMode)empire.shortage(error,action,p);else toast(error.message,true);return false;}}
+async function act(action,p={},message='操作已完成'){try{const result=await api('/api/action',{action,...p});session.invalidate();if(result.result?.pending)toast('正在自动调配物资，到货后执行');else if(message)toast(message);const formFor={policy:p.playerId?'player-policy':'policy-form',threshold:'threshold-form',constructionReserve:'builders-form',transportReserve:'freight-reserve-form',supplyThreshold:'supply-threshold-form',dispatchPolicy:'dispatch-policy-form',transferRule:'periodic-transfer-form',sellCity:'sale-form'}[action];if(formFor)drafts.delete(`${p.cityId}:${formFor}`);await refresh();return true;}catch(error){if(error.shortage&&!p.shortageMode)empire.shortage(error,action,p);else toast(error.message,true);return false;}}
 function resetSession(){
   economy.reset();
   planning.close();
@@ -110,7 +122,6 @@ async function refresh(){
   if(!data.world.tiles&&state)data.world.tiles=state.world.tiles;
   state=data;
   sessionKnown=true;
-  serverOffset=data.serverTime-Date.now();
   lastPoll=Date.now();
   Object.assign(BUILDINGS,data.settings.buildings);
   Object.assign(PRICES,data.settings.prices);
@@ -250,6 +261,7 @@ function renderCities(){
       if(last)map.fitMap();else map.centerCity();
     });
   }
+  bots.render('cities',section);
   paintBuildings(panel);
 }
 for(const event of ['input','change'])$('#cities-panel').addEventListener(event,e=>{
@@ -261,13 +273,19 @@ function renderInventory(){
   panel.innerHTML=warehouseHTML(current(),language());
   panel.onclick=e=>{
     if(e.target.closest('[data-inventory-world]'))startFound();
+    const build=e.target.closest('[data-inventory-build]');
+    if(build&&current()&&!current().readyAt){
+      showTab('world');
+      planning.startBuild(build.dataset.inventoryBuild);
+    }
     if(e.target.closest('[data-inventory-manage]')){section='automation';showTab('cities');}
   };
 }
 function renderHud(c){
   $('#username').textContent=$('#player').textContent=state.user.username;
   $('#admin-nav').hidden=state.user.role!=='root';
-  $('#paused').hidden=!state.paused;
+  $('#paused').hidden=!state.paused||tab!=='world'||!!mode;
+  updateClock(state,t);
   $('#current-city').innerHTML=c?`<strong data-no-i18n>${escape(c.name)}</strong><small>Lv.${c.level} · ${t('人口','Pop.')} ${number(c.population)}</small>`:t('我的城池','My cities');
   $('#city-list').innerHTML=ownCities().map(city=>`<button data-city="${city.id}" class="${city.id===cityId?'active':''}"><b data-no-i18n>${escape(city.name)}</b><small>Lv.${city.level} · ${city.x}, ${city.y}</small></button>`).join('');
   $('#resources').innerHTML=c?['money','wood','stone','food','water','power'].map(key=>`<button title="${RESOURCES[key][0]}" aria-label="${RESOURCES[key][0]} ${number(c.stock[key])}">${resourceIcon(key)}<b>${number(c.stock[key])}</b></button>`).join(''):'';
@@ -298,6 +316,7 @@ function render(){
       if(tab==='logistics')renderLogistics();
       if(tab==='alliance')empire.alliances();
       if(tab==='messages')features.messages();
+      if(tab==='admin')bots.render('admin');
     }
   }
   $('#tile-panel').hidden=!world||!selected;
@@ -311,16 +330,10 @@ function render(){
   if(world)map.draw();
 }
 function renderObjective(c){
-  const box=$('#objective');
-  box.hidden=tab!=='world'||!!selected||!!mode||!!c?.buildings.length;
+  $('#restart-tutorial span').textContent=t('新手引导','Getting started');
+  tutorial.render(tab!=='world'||!!selected||!!mode);
   $('#found-banner').hidden=!mode||tab!=='world';
   $('#found-banner span').textContent=mode==='build'?t('选择城内的空地','Pick an empty city tile'):t('选择无主的平原、丘陵或高原','Choose unclaimed plains, hills or highlands');
-  if(box.hidden)return;
-  const moving=!!state.resettlement?.stock;
-  const heading=!c?(moving?t('重新选址','Resettle'):t('建立第一座城','Found your first city')):c.readyAt?t('城池奠基中','Building your city'):t('建造第一处设施','Build your first facility');
-  const hint=!c?(moving?t('免费重建，保留原城资金和库存。','Rebuild free with your previous funds and stock.'):t('找一块临水的平原，首座城池免费。','Try a riverside plain. Your first city is free.')):c.readyAt?duration((c.readyAt-now())/1000):t('选中领地内的空地，先建一片粮田。','Select an open tile in your city to start a farm.');
-  box.innerHTML=`<h3>${heading}</h3><p>${hint}</p>${c?.readyAt?'':`<button class="primary full">${c?t('选择地块建造','Choose a tile'):t('开始选址','Choose a site')}</button>`}`;
-  box.onclick=e=>{if(e.target.closest('button'))c?chooseBuild():startFound();};
 }
 function startFound(){
   selected=null;
@@ -379,18 +392,50 @@ document.addEventListener('keydown',e=>{
   else if(tab!=='world')showTab('world');
   else{mode=selected=null;render();}
 });
-function productionText(d,level=1){const v=buildingStats(d,level),parts=[];if(Object.keys(v.output).length)parts.push(`产出 ${costText(v.output)} / 周期`);if(v.housing)parts.push(`居住空间 +${v.housing}`);if(v.storage)parts.push(`每种物资仓储 +${v.storage}`);if(v.education)parts.push(`教育 +${v.education}`);if(v.comfort)parts.push(`舒适度 ${v.comfort>0?'+':''}${v.comfort}`);parts.push(`岗位 ${v.workers} 人`);if(Object.keys(v.input).length)parts.push(`消耗 ${costText(v.input)} / 周期`);return parts.join('<br>');}
-function upgradeDialog(c,b){const max=b?b.level>=RULES.maxBuildingLevel:c.level>=RULES.maxCityLevel;if(max){toast('已达到最高等级');return;}openDialog(`<h2>升级${b?BUILDINGS[b.type].name:'城池'}</h2><p>Lv.${b?.level||c.level} → Lv.${(b?.level||c.level)+1}</p><div class="form-note">${costText(b?clientBuildingCost(b.type,b.level+1):Object.fromEntries(Object.entries(state.settings.rules.cityUpgradeCost).map(([k,v])=>[k,v*c.level])))}<br>${b?'施工期间建筑暂停运转，升级后产能、岗位和消耗按等级增加。':'升级需要足够可用的建筑工人。升级只增加可用领地数量；在地图点击相邻无主地块手动解锁。'}</div><button class="primary full" id="confirm-upgrade">确认升级</button>`);$('#confirm-upgrade').onclick=async()=>{if(await act('upgrade',{cityId:c.id,buildingId:b?.id},'升级工程已启动'))closeDialog();};}
+function productionText(d,level=1){
+  const v=buildingStats(d,level),parts=[];
+  if(Object.keys(v.output).length)parts.push(`产出 ${costText(v.output)} / 周期`);
+  if(v.housing)parts.push(`居住空间 +${v.housing}`);
+  if(v.storage){
+    const type=Object.keys(state.settings.buildings).find(key=>state.settings.buildings[key].name===d.name);
+    const label=storageLabel(type,t);
+    if(label)parts.push(`<span data-no-i18n>${label} ${t('容量','capacity')} +${v.storage}</span>`);
+    if(type==='battery')parts.push(`<span data-no-i18n>${t('每周期充电上限','Charge limit / cycle')} ${d.chargeRate*level} · ${t('放电上限','Discharge limit')} ${d.dischargeRate*level}<br>${t('充电效率','Charge efficiency')} ${Number((100*d.chargeEfficiency).toFixed(2))}% · ${t('放电效率','Discharge efficiency')} ${Number((100*d.dischargeEfficiency).toFixed(2))}%</span>`);
+  }
+  if(v.education)parts.push(`教育 +${v.education}`);
+  if(v.comfort)parts.push(`舒适度 ${v.comfort>0?'+':''}${v.comfort}`);
+  parts.push(`岗位 ${v.workers} 人`);
+  if(Object.keys(v.input).length)parts.push(`消耗 ${costText(v.input)} / 周期`);
+  return parts.join('<br>');
+}
+function upgradeDialog(c,b){
+  const level=b?.level??c.level;
+  if(level>=(b?RULES.maxBuildingLevel:RULES.maxCityLevel))return toast('已达到最高等级');
+  const cost=b?clientBuildingCost(b.type,level+1):Object.fromEntries(Object.entries(state.settings.rules.cityUpgradeCost).map(([k,v])=>[k,v*level]));
+  const quote=b?previewPlan(state,c,[{kind:'upgrade',x:b.x,y:b.y,level,buildingId:b.id}]):null;
+  const capacity=quote?.storage?.length?storagePreview(quote.storage,t):'';
+  openDialog(`<h2>升级${b?BUILDINGS[b.type].name:'城池'}</h2><p>Lv.${level} → Lv.${level+1}</p>
+    <div class="form-note">${costText(cost)}<br>${b?'施工期间建筑暂停运转，升级后产能、岗位和消耗按等级增加。':'升级需要足够可用的建筑工人。升级只增加可用领地数量；在地图点击相邻无主地块手动解锁。'}${capacity?'<br>'+capacity:''}</div>
+    <button class="primary full" id="confirm-upgrade">确认升级</button>`);
+  $('#confirm-upgrade').onclick=async()=>{if(await act('upgrade',{cityId:c.id,buildingId:b?.id},'升级工程已启动'))closeDialog();};
+}
 function demolishDialog(c,b){
-  const percent=Number((state.settings.economy.demolishRefund*100).toFixed(2));
-  openDialog(`<h2>${t('拆除','Demolish ')}${BUILDINGS[b.type].name} · Lv.${b.level}</h2><p data-no-i18n>${t(`将立即拆除并返还当前等级建造成本的 ${percent}%，超过拆除后仓储容量的返还物资会损耗。`,`Demolish now and refund ${percent}% of this level’s cost. Refunds above the remaining storage capacity will be lost.`)}</p><button id="confirm-demolish" class="outline full danger spaced">${t('确认拆除','Confirm demolition')}</button>`);
-  $('#confirm-demolish').onclick=async()=>{if(await act('demolish',{cityId:c.id,buildingId:b.id,expectedType:b.type,expectedLevel:b.level},t('建筑已拆除','Building demolished')))closeDialog();};
+  const items=[{kind:'demolish',x:b.x,y:b.y,type:b.type,level:b.level,buildingId:b.id}];
+  const quote=previewPlan(state,c,items);
+  if(quote.issues.length)return toast(t(...quote.issues[0].error),true);
+  openDialog(`<h2>${t('拆除','Demolish ')}${BUILDINGS[b.type].name} · Lv.${b.level}</h2>
+    <section data-no-i18n>${planning.removalText(quote.removal)}
+    <p>${t('拆除后无法撤销。现有库存保留在本城。','Removal is permanent. Existing stock stays in this city.')}</p></section>
+    <button id="confirm-demolish" class="outline full danger spaced">${t('确认拆除','Confirm demolition')}</button>`);
+  $('#confirm-demolish').onclick=async()=>{
+    if(await act('plan',{cityId:c.id,items,expectedCost:quote.cost,expectedRemoval:quote.removal},t('建筑已拆除','Building demolished')))closeDialog();
+  };
 }
 function empty(icon,text,go,label){return `<div class="empty-state"><span class="empty-icon">${icon}</span>${text}${label?`<br><button class="outline spaced" data-go="${go}">${label} →</button>`:''}</div>`;}
 async function renderAdmin(){try{const data=await api('/api/admin');if(tab!=='admin')return;$('#admin-panel').innerHTML=`<div class="notice">root 操作立即影响共享世界，所有资源调整与世界操作会记录在动态中。</div><div class="row-between"><h2 class="panel-title">世界控制</h2><button class="outline" id="admin-pause">${state.paused?'恢复世界':'暂停世界'}</button></div><div class="metrics"><article class="info-card"><h3>账号</h3><div class="value">${data.users.length}</div></article><article class="info-card"><h3>城邦</h3><div class="value">${data.stats.cities}</div></article><article class="info-card"><h3>活跃合约</h3><div class="value">${data.stats.contracts}</div></article></div><div class="row-between"><button class="outline" id="admin-settings">世界参数</button><button class="outline" id="admin-shop">刷新官方商城</button><button class="outline" id="admin-password">修改 root 密码</button><button class="outline danger" id="admin-reset">重置世界</button></div><h2 class="panel-title spaced">物资发放</h2><form id="grant-form" class="form-grid"><label>目标城池<select name="cityId">${state.cities.map(c=>`<option value="${c.id}">${escape(c.name)} / ${escape(c.ownerName)}</option>`).join('')}</select></label><label>物资<select name="resource">${Object.keys(RESOURCES).map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('')}</select></label><label>发放数量<input type="number" min="1" max="1000000" name="amount" value="500" required></label><div><button class="outline spaced">确认发放</button></div></form><h2 class="panel-title spaced">账号管理</h2>${data.users.map(u=>`<div class="admin-row"><span>${escape(u.username)} <span class="tag">${u.role==='root'?'ROOT':u.banned?'已封禁':'玩家'}</span></span>${u.role!=='root'?`<button data-ban="${u.id}" data-value="${!u.banned}" class="${u.banned?'':'danger'}">${u.banned?'解封':'封禁账号'}</button>`:''}</div>`).join('')}`;
-    empire.adminControls($('#admin-panel'),data);$('#admin-settings').onclick=features.settings;$('#admin-pause').onclick=()=>adminAct({op:'pause',value:!state.paused});$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
+    empire.adminControls($('#admin-panel'),data);bots.render('admin');$('#admin-settings').onclick=features.settings;installClock($('#admin-panel'),adminAct,getState,t);$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
   }catch(e){toast(e.message,true);}}
-async function adminAct(p){try{await api('/api/admin',p);toast('管理操作已完成');await refresh();await renderAdmin();return true;}catch(e){toast(e.message,true);return false;}}
+async function adminAct(p){try{await api('/api/admin',p);session.invalidate();toast('管理操作已完成');await refresh();await renderAdmin();return true;}catch(e){toast(e.message,true);return false;}}
 $('#help-button').onclick=()=>openDialog(guideHTML(state,locale.language()));
 
 refresh();

@@ -64,6 +64,7 @@ export function renderCity(c, panel, {
           <p>${c.territoryUsed < c.territoryCapacity ? t('在地图上解锁相邻空地', 'Claim bordering tiles on the map') : maxLevel ? t('已达领地上限', 'All tiles claimed') : t('升级城池可增加上限', 'Upgrade to expand')}</p></article>
       </div>
       <div class="row-between spaced" data-no-i18n>
+        ${c.budget?`<p class="muted">${t('就业率','Employment')} ${Math.round(c.budget.employment*100)}% · ${t('民生供应','Needs met')} ${Math.round(c.budget.supply*100)}% · ${t('每周期预计税收','Tax / cycle')} ${number(c.budget.tax)} · ${t('维护与公共开支','Upkeep & services')} ${number(c.budget.maintenance+c.budget.services)}</p>`:''}
         <h3>${t('建筑与设施', 'Buildings')} <span class="tag">${c.buildings.length}</span></h3>
         <button class="primary" id="choose-build" ${c.readyAt ? 'disabled' : ''}>${t('选择地块建造', 'Build on map')}</button>
       </div>
@@ -71,7 +72,7 @@ export function renderCity(c, panel, {
         <div class="card-grid">${c.buildings.map(card).join('')}</div>` :
         `<div class="empty-state" data-no-i18n>${t('先建一块粮田。风力电站可以供电，自来水厂要建在河流或湖泊旁。', 'Start with a grain field. Add wind power and build a waterworks next to a lake or river.')}</div>`}
       <div class="row-between spaced" data-no-i18n>
-        <span class="muted">${t('每种物资仓储上限', 'Capacity per resource')} ${number(c.capacity)}</span>
+        <span class="muted">${t('普通物资单项上限', 'General storage per item')} ${number(c.capacity)}</span>
         <button class="outline" data-warehouse>${t('查看仓储', 'Inventory')}</button>
       </div>`);
   } else if (section === 'workers' || section === 'automation') {

@@ -25,7 +25,7 @@ TCP 客户端应校验证书和域名。普通 TCP 不加密，公网部署请�
 连接后服务端发送：
 
 ```json
-{"event":"hello","data":{"service":"squarelands","transport":"tcp","protocol":1,"version":"2.0.1","tls":false}}
+{"event":"hello","data":{"service":"squarelands","transport":"tcp","protocol":1,"version":"2.1.0","tls":false}}
 ```
 
 客户端消息示例（展示 JSON，不含二进制长度头）：

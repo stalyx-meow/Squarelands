@@ -1,3 +1,4 @@
+import { ensureRoom } from './storage.js';
 import { RESOURCES } from '../shared/config.js';
 
 export const cargoToll = (game, cargo, rate) => Object.entries(cargo).reduce((sum, [key, amount]) =>
@@ -14,7 +15,7 @@ export function inboundAmount(game, city, resource) {
 }
 
 // Reject the whole load before any debit. Scheduled dispatch has no surrounding player transaction.
-export function dispatchCargo(game, from, to, cargo, now = Date.now(), reserve = 0) {
+function prepare(game, from, to, cargo, reserve, comparison) {
   game.ready(from);
   game.ready(to);
   if (from.id === to.id) throw new Error('请选择另一座城市');
@@ -26,18 +27,28 @@ export function dispatchCargo(game, from, to, cargo, now = Date.now(), reserve =
     if (!Object.hasOwn(RESOURCES, key)) throw new Error('未知物资');
     game.amount(cargo[key]);
     if (cargo[key] > from.stock[key]) throw new Error(`${RESOURCES[key][0]}库存不足`);
-    if (key !== 'money' && cargo[key] + to.stock[key] + inboundAmount(game, to, key) > game.capacity(to)) {
-      throw new Error(`${RESOURCES[key][0]}仓储空间不足`);
-    }
+    if (key === 'power') throw new Error('电力不能货运 / Power cannot be shipped');
     total += cargo[key];
   }
+  ensureRoom(game, to, cargo);
   const budget = from.stock.money - (cargo.money || 0) - reserve;
-  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo);
+  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo, comparison);
+  return { quote, budget, total, keys };
+}
+
+export function quoteCargo(game, user, { cityId, to, cargo }) {
+  const comparison = {};
+  prepare(game, game.city(user, cityId), game.city(user, to), cargo, 0, comparison);
+  return comparison;
+}
+
+export function dispatchCargo(game, from, to, cargo, now = game.now(), reserve = 0, reason = 'transfer') {
+  const { quote, budget, total, keys } = prepare(game, from, to, cargo, reserve);
   if (quote.fee > budget) throw new Error('运费不足');
   if (quote.fuel && from.stock.fuel < quote.fuel + (cargo.fuel || 0)) throw new Error('机场燃油不足');
   quote.cargo = cargo;
   const sh = game.transport(from, to, keys[0], total, from, now, quote);
-  game.pay(from, cargo, 'transfer');
+  game.pay(from, cargo, reason);
   if (keys.length > 1) sh.cargo = { ...cargo };
   return sh;
 }
@@ -47,7 +58,7 @@ export function settleCargo(game, sh) {
   const payer = game.state.cities.find(city => city.id === sh.payer);
   const receipts = {}, lines = [];
   for (const [key, amount] of Object.entries(sh.cargo || { [sh.resource]: sh.amount })) {
-    const received = to ? game.credit(to, key, amount, 'transfer') : 0;
+    const received = to ? game.credit(to, key, amount, sh.legacyDelivery ? 'legacyDelivery' : 'delivery') : 0;
     receipts[key] = received;
     lines.push(`${RESOURCES[key][0]} ${received}${received < amount ? '（超出仓储部分损耗）' : ''}`);
   }

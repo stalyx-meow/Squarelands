@@ -1,8 +1,9 @@
+import { storageGroup, storageBuilding } from '/shared/storage.js';
 import { RESOURCES } from '/shared/config.js';
 import { resourceIcon } from './market.js';
 
 export function installCargo(ui) {
-  const { $, getState, current, cityBy, ownCities, language, escape, act, now, openDialog, closeDialog, toast } = ui;
+  const { $, api, getState, current, cityBy, ownCities, language, escape, act, now, openDialog, closeDialog, toast } = ui;
   const t = (zh,en) => language() === 'en' ? en : zh;
   const name = key => { const zh = RESOURCES[key][0]; return t(zh,globalThis.SquarelandsI18n.entries[zh] || zh); };
   function shipment(sh) {
@@ -22,10 +23,11 @@ export function installCargo(ui) {
       <div class="progress"><span style="width:${percent}%"></span></div></article>`;
   }
   function transferDialog() {
-    const city = current(), others = ownCities().filter(c=>c.id!==city?.id && !c.readyAt);
-    if (!city || city.readyAt || !others.length) return toast(t('需要至少两座已建成的城市','You need two completed cities'),true);
+    const city=current();
+    const others=ownCities().filter(candidate=>candidate.id!==city?.id && !candidate.readyAt);
+    if (!city || city.readyAt || !others.length) return toast(t('请选择已建成的出发城，并等待另一座自有城市完工。','Choose a completed origin and wait for a second city to finish construction.'),true);
     const settings = getState().settings;
-    const keys = Object.keys(RESOURCES).sort((a,b)=>city.stock[b]-city.stock[a]);
+    const keys = Object.keys(RESOURCES).filter(k=>k!=='power').sort((a,b)=>city.stock[b]-city.stock[a]);
     openDialog(`<form id="transfer-form" data-no-i18n><h2>${t('城市间调拨','City transfer')}</h2>
       <p>${t('从','From')} ${escape(city.name)} · ${t('可用运输工人','Available crew')} ${city.transportAvailable}</p>
       <label>${t('目的城市','Destination')}<select name="to">${others.map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label>
@@ -35,23 +37,43 @@ export function installCargo(ui) {
     const form = $('#transfer-form'), rows = $('#cargo-rows');
     const fields = () => [...rows.children];
     const manifest = () => Object.fromEntries(fields().map(row => [row.querySelector('select').value, row.querySelector('input').valueAsNumber]));
+    const preview = $('#cargo-preview');
+    let timer, revision = 0;
+    async function compare(to, cargo, version) {
+      if (!form.isConnected || version !== revision) return;
+      try {
+        const {result} = await api('/api/action',{action:'quoteCargo',cityId:city.id,to,cargo});
+        if (!form.isConnected || version !== revision) return;
+        const types = {road:t('普通','Road'),rail:t('铁路','Rail'),air:t('航空','Air')};
+        preview.insertAdjacentHTML('beforeend',Object.entries(types).map(([mode,label])=>{
+          const route=result.routes.find(v=>v.mode===mode), problems=result.diagnostics[mode]||[];
+          const details=route ? `${route.distance} ${t('格','tiles')} · ${route.seconds} s · ${route.workers} ${t('人','crew')} · ${t('费用','Cost')} ${route.fee} (${t('含税','incl. tolls')} ${route.tariffs})${route.fuel?` · ${t('每端耗油','Fuel/end')} ${route.fuel}`:''}` : '';
+          return `<div class="cargo-quote ${route?.selected?'chosen':''}"><b>${label}${route?.selected?' ✓':''}</b><span>${details}${problems.length?' '+problems.map(v=>escape(v[t('zh','en')])).join(' · '):''}</span></div>`;
+        }).join(''));
+      } catch(error) { if (form.isConnected && revision===version) preview.textContent=error.message; }
+    }
     function update() {
+      clearTimeout(timer);
+      const version=++revision;
       const cargo = manifest();
       const target = cityBy(form.elements.to.value);
       if (!target) return;
       const total = Object.values(cargo).reduce((a,n)=>a+(n||0),0);
-      const road = settings.economy.unitsPerWorker;
+
       for (const row of fields()) {
         const select = row.querySelector('select'), key = select.value;
         for (const option of select.options) option.disabled = option.value!==key && Object.hasOwn(cargo,option.value);
-        const inbound = getState().shipments.filter(sh=>sh.to===target.id && sh.status==='transit').reduce((n,sh)=>n+(sh.cargo ? sh.cargo[key]||0 : sh.resource===key?sh.amount:0),0);
-        const room = key==='money'?Infinity:Math.max(0, Math.floor(target.capacity-target.stock[key]-inbound));
+        const shared = Object.entries(cargo).reduce((sum,[k,n])=>sum+(k!==key && storageGroup(k)===storageGroup(key)?n||0:0),0);
+        const room = key==='money'?Infinity:Math.max(0, Math.floor(target.rooms[key]-shared));
+        const facility = settings.buildings[storageBuilding(key)].name;
         row.querySelector('input').max = Math.min(settings.trade.maxAmount,Math.floor(city.stock[key]),room);
-        row.querySelector('small').textContent = `${t('库存','Stock')} ${Math.floor(city.stock[key])} · ${t('可接收','Room')} ${Number.isFinite(room)?room:'∞'}`;
+        row.querySelector('small').textContent = `${t('库存','Stock')} ${Math.floor(city.stock[key])} · ${t('可接收','Room')} ${Number.isFinite(room)?room:'∞'}${room<row.querySelector('input').valueAsNumber?' · '+t(facility,globalThis.SquarelandsI18n.entries[facility]||facility):''}`;
         row.querySelector('button').disabled = fields().length===1;
       }
       $('#add-cargo').disabled = fields().length===keys.length;
-      $('#cargo-preview').textContent = `${fields().length} ${t('种物资','items')} · ${t('合计','Total')} ${total} · ${t('共用一趟运输','One trip')}\n${t('预计用工','Crew estimate')} · ${t('普通','Road')} ${Math.ceil(total/road)} / ${t('铁路','Rail')} ${Math.ceil(total/(road*settings.transport.railLoadMultiplier))} / ${t('航空','Air')} ${Math.ceil(total/(road*settings.transport.airLoadMultiplier))}\n${t('路线、运费和关税在发车时结算。','Route, fees and tariffs are settled at dispatch.')}`;
+      preview.textContent = `${fields().length} ${t('种物资','items')} · ${t('合计','Total')} ${total} · ${t('发车时复核路线与费用','Rechecked at dispatch')}`;
+      if (form.checkValidity()) timer=setTimeout(()=>compare(target.id,cargo,version),250);
+
     }
     function addRow() {
       const existing = manifest();

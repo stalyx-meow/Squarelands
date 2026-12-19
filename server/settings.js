@@ -2,7 +2,7 @@ import { BUILDINGS, PRICES, START_STOCK, RULES, TERRAINS } from '../shared/confi
 export const DEFAULT_SETTINGS={
   prices:PRICES,startStock:START_STOCK,colonyStock:{...START_STOCK,money:400,wood:80,stone:70,iron:10,coal:20,copper:0},buildings:BUILDINGS,terrains:TERRAINS,
   rules:{...RULES,cityUpgradeCost:{money:450,wood:80,stone:90,iron:15},foundingWorkers:8,startPopulation:80,maxCities:5,constructionWorkers:4,defaultConstructionReserve:4,defaultTransportReserve:4,civilWorkers:4,laborRatio:.62,minPopulation:40},
-  economy:{buyMultiplier:1.2,sellMultiplier:.75,freightDistance:.25,freightAmount:.03,freightBaseSeconds:8,freightSeconds:1.2,unitsPerWorker:50,collateralRate:.2,taxRate:.36,educationTax:.025,waterFarmBonus:.15,baseComfort:64,growthRate:.012,declineRate:.025,housing:100,meatRate:.012,meatComfort:4,comfortGrowth:60,comfortDecline:40,shortagePenalty:20,overcrowdingPenalty:.7,buildingCostMultiplier:1.65,demolishRefund:.3},
+  economy:{upkeepPerLevel:.45,servicesPerResident:.025,buyMultiplier:1.2,sellMultiplier:.75,freightDistance:.25,freightAmount:.03,freightBaseSeconds:8,freightSeconds:1.2,unitsPerWorker:50,collateralRate:.2,taxRate:.36,educationTax:.025,waterFarmBonus:.15,baseComfort:64,growthRate:.012,declineRate:.025,housing:100,meatRate:.012,meatComfort:4,comfortGrowth:60,comfortDecline:40,shortagePenalty:20,overcrowdingPenalty:.7,buildingCostMultiplier:1.65,demolishRefund:.3},
   trade:{maxTransferRules:100,maxOffers:20,maxContracts:40,maxCycles:20,maxAmount:10000,minUnitPrice:.1,maxUnitPrice:10000,maxTariff:30,history:100},
   needs:{food:.04,goods:.04,vegetables:.035,clothing:.025,meatProducts:.012,water:.09,power:.04},
   territory:{unlockMoney:30,unlockWood:5,unlockStone:5,margin:4,expansion:16,maxTiles:262144},
@@ -15,6 +15,7 @@ function range(path){
   if(key==='maxTiles')return [4096,1048576,true];
   if(key==='expansion')return [8,64,true];if(key==='margin')return [1,8,true];
   if(group==='terrains'&&key==='cost')return [.1,100,false];
+  if(['chargeEfficiency','dischargeEfficiency'].includes(key))return [.001,1,false];
   if(['supplyRatio','saleRatio','baseChance','borderWeight','populationWeight','unrestWeight','levelDefense','minChance','maxChance','collateralRate','laborRatio','growthRate','declineRate','demolishRefund'].includes(key))return [0,1,false];
   if(key==='maxCityLevel'||key==='maxBuildingLevel')return [1,10,true];if(key==='maxCities')return [1,50,true];
   if(['tickSeconds','cycleSeconds'].includes(key))return [1,300,true];
@@ -25,7 +26,7 @@ function range(path){
   if(['progressPerCycle'].includes(key))return [.1,100,false];
   if(group==='prices')return [.01,100000,false];
   if(key==='time'||key==='foundingSeconds')return [1,86400,true];
-  if(['workers','constructionWorkers','defaultConstructionReserve','defaultTransportReserve','civilWorkers','minContact','housing','storage','baseStorage','shopStock'].includes(key))return [0,100000,true];
+  if(['workers','constructionWorkers','defaultConstructionReserve','defaultTransportReserve','civilWorkers','minContact','housing','storage','baseStorage','baseGranary','baseColdStorage','baseFoodStorage','shopStock'].includes(key))return [0,100000,true];
   if(['railFeeMultiplier','airFeeMultiplier'].includes(key))return [0,10,false];
   if(['railSeconds','airSeconds','railBaseSeconds','airBaseSeconds','freightBaseSeconds','freightSeconds'].includes(key))return [0,3600,false];
   if(['comfortGrowth','comfortDecline','maxTariff'].includes(key))return [0,100,false];

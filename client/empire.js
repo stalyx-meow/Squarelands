@@ -1,3 +1,5 @@
+import { storageChanges } from '/shared/storage.js';
+import { storagePreview } from './planning.js';
 import { installFlags } from './flags.js';
 import {RESOURCES,BUILDINGS,TERRAINS} from '/shared/config.js';
 import {VERSION,RELEASE_NOTES} from '/shared/release.js';
@@ -6,7 +8,7 @@ export function installEmpire(ui){
  const {$,escape,act,api,openDialog,closeDialog,refresh,getState,current,language,toast}=ui;
  const t=(zh,en)=>language()==='en'?en:zh;
  const name=(label)=>language()==='en'?(globalThis.SquarelandsI18n.entries[label]||label):label;
- const people=()=>getState().players;
+ const people=()=>getState().players.filter(p=>!p.bot);
  const username=id=>people().find(p=>p.id===id)?.username||id;
  async function admin(p){try{await api('/api/admin',p);closeDialog();await refresh();toast(t('管理操作已保存','Admin changes saved'));}catch(e){toast(e.message,true);}}
  function alliances(){
@@ -40,7 +42,34 @@ export function installEmpire(ui){
   }
   if(s.user.role==='root'){const b=document.createElement('button');b.className='primary full spaced';b.textContent=t('root 编辑地块 / 设施','Root: edit tile / facilities');b.onclick=()=>tileEditor(x,y);panel.append(b);}
  }
- function confirmTile(action,c,x,y){const s=getState(),adj=new Set([[x-1,y],[x+1,y],[x,y-1],[x,y+1]].map(([a,b])=>s.claims[`${a},${b}`]));const targets=s.cities.filter(to=>to.owner===s.user.id&&to.id!==c.id&&adj.has(to.id));openDialog(`<h2>${action==='transferTile'?t('转让地块','Transfer tile'):t('放弃地块','Abandon tile')}</h2><p>${t('城池中心不能操作；领地必须保持相连。转让保留设施，放弃前需拆除设施。','City centers cannot be changed; territory must remain connected. Transfers preserve facilities; abandonment requires removing them first.')}</p>${action==='transferTile'?`<label>${t('接收城池','Receiving city')}<select id="tile-to">${targets.map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label>`:''}<button id="tile-confirm" class="primary" ${action==='transferTile'&&!targets.length?'disabled':''}>${t('确认','Confirm')}</button>`);$('#tile-confirm').onclick=async()=>{if(await act(action,{cityId:c.id,x,y,to:$('#tile-to')?.value}))closeDialog();};}
+ function confirmTile(action,c,x,y){
+   const s=getState(), transfer=action==='transferTile';
+   const adj=new Set([[x-1,y],[x+1,y],[x,y-1],[x,y+1]].map(([a,b])=>s.claims[`${a},${b}`]));
+   const targets=s.cities.filter(to=>to.owner===s.user.id&&to.id!==c.id&&adj.has(to.id));
+   const building=c.buildings.find(b=>b.x===x&&b.y===y);
+   openDialog(`<section data-no-i18n><h2>${transfer?t('转让地块','Transfer tile'):t('放弃地块','Abandon tile')}</h2>
+     <p>${t('城池中心不能操作，领地必须保持相连。转让保留设施，放弃前需拆除设施。','City centers cannot be changed. Territory must remain connected. Transfers preserve facilities. Remove facilities before abandoning a tile.')}</p>
+     ${transfer?`<label>${t('接收城池','Receiving city')}<select id="tile-to">${targets.map(to=>`<option value="${to.id}">${escape(to.name)}</option>`).join('')}</select></label>
+       <div id="tile-storage"></div>`:''}
+     <button id="tile-confirm" class="primary" ${transfer&&!targets.length?'disabled':''}>${t('确认','Confirm')}</button></section>`);
+   if(transfer){
+     const select=$('#tile-to'),summary=$('#tile-storage');
+     const update=()=>{
+       const to=targets.find(city=>city.id===select.value);
+       const blocked=!to?t('没有交界的自有城池','No neighboring city available'):building?.readyAt?t('施工中的建筑不能转让','Wait for construction to finish'):to.readyAt?t('接收城池正在施工','Receiving city under construction'):to.territoryUsed>=to.territoryCapacity?t('接收城领地容量不足','Receiving city has no free territory'):'';
+       $('#tile-confirm').disabled=!!blocked;
+       summary.innerHTML=blocked?`<p class="storage-warning">${blocked}</p>`:'';
+       if(!building||building.readyAt||!to)return;
+       const amount=(building.overrides?.storage??s.settings.buildings[building.type].storage??0)*building.level;
+       if(!amount)return;
+       const describe=(city,delta)=>`<h3>${escape(city.name)}</h3><p>${storagePreview(storageChanges(s,city,{[building.type]:delta}),t)}</p>`;
+       summary.innerHTML+=`<p>${t('只移动设施，现有库存与在途货物仍归原城。','Only the facility moves. Stock and incoming cargo remain with the original city.')}</p>${describe(c,-amount)}${describe(to,amount)}`;
+     };
+     select.onchange=update;
+     update();
+   }
+   $('#tile-confirm').onclick=async()=>{if(await act(action,{cityId:c.id,x,y,to:$('#tile-to')?.value}))closeDialog();};
+ }
  function shortage(error,action,p){const s=getState(),c=s.cities.find(c=>c.id===error.shortage.cityId);openDialog(`<h2>${t('资源不足','Resources needed')}</h2><p>${Object.entries(error.shortage.cost).filter(([k,v])=>v>c.stock[k]).map(([k,v])=>`${name(RESOURCES[k][0])}: ${Math.ceil(v-c.stock[k])}`).join(' · ')}</p><p>${t('调拨需要发货城的物资、工人和运费，到货后执行；官方市场按当前买入价补齐缺货并执行，需足够资金、市场库存和仓储。','Transfers require donor stock, workers and freight and execute after arrival. The official market buys missing goods at current buy prices and executes immediately, requiring funds, shop stock and storage.')}</p><button class="outline spaced" id="quick-supply">${t('从其他城池调拨','Supply from other cities')}</button><button class="primary spaced" id="quick-market">${t('从官方市场购买','Buy from official market')}</button>`);for(const [id,mode]of [['quick-supply','supply'],['quick-market','market']])$(`#${id}`).onclick=async()=>{if(await act(action,{...p,shortageMode:mode}))closeDialog();};}
  let noticeShown=false;
  function notice(force=false){if(!getState()||(!force&&noticeShown)||$('#dialog').open)return;const key=`squarelands.notes.${getState().user.id}`;if(!force&&localStorage.getItem(key)===VERSION)return;noticeShown=true;openDialog(`<div data-no-i18n><h2>Squarelands ${VERSION}</h2><ul class="help-list">${RELEASE_NOTES[language()==='en'?'en':'zh'].map(n=>`<li>${n}</li>`).join('')}</ul><button class="primary full" id="notes-ack">${t('知道了','Got it')}</button></div>`);$('#notes-ack').onclick=()=>{localStorage.setItem(key,VERSION);closeDialog();};}

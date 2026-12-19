@@ -17,7 +17,7 @@ function hubs(g,c,type,reasons,label){
  if(g.operatingWorkers(c)<=0){reason('缺少运营工人','no operating workers');return [];}
  const powered=b=>{const d=g.definition(b),power=((d.power||0)+(d.input?.power||0))*b.level;
   // Electricity is consumed per simulation tick, not held as a full-cycle reserve.
-  const recentlyPowered=b.poweredAt&&Math.abs(Date.now()-b.poweredAt)<=g.config.rules.tickSeconds*2000&&b.poweredLevel===b.level&&b.poweredDemand===power;
+  const recentlyPowered=b.poweredAt&&Math.abs(g.now()-b.poweredAt)<=g.config.rules.tickSeconds*2000&&b.poweredLevel===b.level&&b.poweredDemand===power;
   return power===0||recentlyPowered||(c.stock.power||0)>=power*g.config.rules.tickSeconds/g.config.rules.cycleSeconds;
  };
  const active=built.filter(powered);if(!active.length){reason('电力不足','insufficient power');return [];}

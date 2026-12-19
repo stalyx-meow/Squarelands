@@ -1,3 +1,4 @@
+import { capacityFor, inboundStock, occupied, storageChanges, storageGroup } from './storage.js';
 import { buildingDefinition, buildingStats } from './building-stats.js';
 
 export const MAX_PLAN = 256;
@@ -43,7 +44,7 @@ function previewRemoval(state, city, items) {
   const structures=new Map(city.buildings.map(b=>[point(b),b]));
   const removal={rate:s.economy.demolishRefund,buildings:0,rails:0,refund:{},overflow:{},
     output:{},input:{},effects:{},capacity:s.rules.baseStorage,freed:0};
-  const gross={};
+  const gross={}, deltas={};
   function include(item) {
     if(!isRemoval(item))return ['拆除与施工请分开提交','Submit removal separately from construction'];
     const key=planKey(item),pos=point(item);
@@ -66,6 +67,7 @@ function previewRemoval(state, city, items) {
       gross[k]=(gross[k]||0)+cents(price*removal.rate);
     }
     const {input,output,...effects}=buildingStats(def,b.level);
+    if(effects.storage)deltas[b.type]=(deltas[b.type]||0)-effects.storage;
     const factor=terrainFactor(state,b.x,b.y,b.type,def);
     add(removal.input,input,factor);add(removal.output,output,factor);add(removal.effects,effects);
   }
@@ -74,16 +76,21 @@ function previewRemoval(state, city, items) {
   for(const b of city.buildings)if(!b.readyAt){
     const def=buildingDefinition(s.buildings[b.type],b);
     demand+=def.workers*b.level;
-    if(b.type==='warehouse'&&!selected.has(b.id))removal.capacity+=def.storage*b.level;
   }
   const busy=(city.buildings.filter(b=>b.readyAt).length+(city.upgradeAt?1:0))*s.rules.constructionWorkers;
   const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
   const posts=removal.effects.workers||0;
   removal.freed=Math.min(demand,labor)-Math.min(demand-posts,labor);
-  for(const [key,value] of Object.entries(gross)){
-    const room=key==='money'?Infinity:Math.max(0,removal.capacity-city.stock[key]);
+  const remaining={...city,buildings:city.buildings.filter(b=>!selected.has(b.id))};
+  removal.capacity=capacityFor(remaining,undefined,s);
+  removal.storage=storageChanges(state,city,deltas);
+  const inbound=inboundStock(state,city), allocated={};
+  for(const key of Object.keys(gross).sort()){
+    const value=gross[key], group=storageGroup(key);
+    const room=key==='money'?Infinity:Math.max(0,capacityFor(remaining,key,s)-occupied(city.stock,key)-occupied(inbound,key)-(allocated[group]||0));
     const actual=cents(Math.min(room,value));
     if(actual)removal.refund[key]=actual;
+    allocated[group]=(allocated[group]||0)+actual;
     const excess=cents(value-actual);
     if(excess>0)removal.overflow[key]=excess;
   }
@@ -103,7 +110,7 @@ function terrainFactor({world,settings:s},x,y,type,def){
 export function previewPlan(state,city,items) {
   if(items.some(isRemoval))return previewRemoval(state,city,items);
   const {world,settings:s}=state, {rules}=s;
-  const seen=new Set(), issues=[], cost={}, input={}, output={}, effects={};
+  const seen=new Set(), issues=[], cost={}, input={}, output={}, effects={}, deltas={};
   let seconds=0, workers=0, rails=0;
   const existing=new Map(city.buildings.map(b=>[point(b),b]));
   function include(item) {
@@ -137,6 +144,7 @@ export function previewPlan(state,city,items) {
     // Each order adds one level. Show potential deltas at full staffing and supply.
     const {input:needs,output:yields,...perLevel}=buildingStats(def);
     const scale=terrainFactor(state,x,y,type,def);
+    if(perLevel.storage)deltas[type]=(deltas[type]||0)+perLevel.storage;
     add(input,needs,scale); add(output,yields,scale); add(effects,perLevel);
   }
   for (const item of items) {
@@ -148,5 +156,5 @@ export function previewPlan(state,city,items) {
     cost[key]=Math.round(n*100)/100;
     if (city.stock[key]<cost[key]) shortfall[key]=cost[key]-city.stock[key];
   }
-  return {issues,cost,input,output,effects,workers,seconds,rails,shortfall};
+  return {issues,cost,input,output,effects,workers,seconds,rails,shortfall,storage:storageChanges(state,city,deltas)};
 }

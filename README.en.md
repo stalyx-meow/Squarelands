@@ -6,6 +6,12 @@ Found a city, refine ore, grow food and connect industrial centers by rail and a
 
 [简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Roadmap (Chinese)](docs/NEXT_STEPS.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
 
+## 2.1.0 · Economy and logistics
+
+Start with wind power, a waterworks beside fresh water and a grain field. Power is used immediately and only batteries store surplus. Grain, staple foods, fresh produce, crude oil and fuel have dedicated storage. Inventory shows stock movements and incoming reservations. Compare routes and set minimum loads, waiting times and priority cargo for automatic dispatch.
+
+Hosts can pause the world or choose 0.5×, 1×, 2× or 4× speed. AI factions and city stewardship are separate opt-in features. Players grant permissions and budgets per city. Back up the world before upgrading. Existing stocks and outstanding shipments survive migration. Simulation stops while the server is offline.
+
 ## Download the full game
 
 **For solo play or hosting, download Server only.** It includes the web game, server console and runtime. Extract the archive, run Squarelands Server, start the world and open the game from the console. Friends can join in a browser using the URL you share.

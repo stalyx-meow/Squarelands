@@ -1,0 +1,370 @@
+import { randomUUID } from 'node:crypto';
+import { blockers, closurePreview } from '../shared/abandon.js';
+import { payment, priceCents } from '../shared/money.js';
+import { alliancePrice } from '../shared/politics.js';
+import { inboundAmount } from './cargo.js';
+
+// These players exist only in the simulation. No password, session or elevated role.
+const MAX_FACTIONS = 8;
+const MAX_DECISIONS = 4;
+const profiles = ['peaceful', 'farming', 'mining', 'industry', 'commercial', 'expansion'];
+const grants = ['care', 'buy', 'sell', 'production'];
+const empty = () => ({ enabled:false, stewardship:false, factions:{}, stewards:{} });
+const clock = game => game.now?.() ?? Date.now();
+const requireValue = (valid, message) => { if (!valid) throw new Error(message); };
+const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
+const owned = (game, id) => game.state.cities.filter(c => c.owner === id);
+const actor = f => ({id:f.id, username:f.username, role:'player'});
+const stagger = id => parseInt(id.slice(-4),16) % 8000;
+const treasury = (g, task, now) => {
+  const end = task.periodAt + g.config.rules.cycleSeconds * 1000;
+  return now >= end ? {periodAt:now, spent:0} : {periodAt:task.periodAt, spent:task.spent};
+};
+
+function review(game, f) {
+  const s = game.state, cities = owned(game, f.id), ids = new Set(cities.map(c => c.id));
+  const offers = s.offers.filter(o => o.owner === f.id && o.status === 'open');
+  const contracts = s.contracts.filter(o => o.status === 'active' && (ids.has(o.buyer) || ids.has(o.seller)));
+  const obligations = [...new Set(cities.flatMap(c => blockers(s, c)))];
+  const alliances = s.alliances.filter(a => a.founder === f.id || a.admins.includes(f.id) || a.members.includes(f.id));
+  const plots = Object.keys(s.claims).filter(k => ids.has(s.claims[k]));
+  return {
+    cities:cities.length, plots:plots.length, rails:plots.filter(k => s.rails[k]).length,
+    offers:offers.length, contracts:contracts.length, alliances:alliances.length, obligations,
+    shipments:s.shipments.filter(t => t.status === 'transit' && [t.from,t.to,t.payer].some(id => ids.has(id))).length,
+    escrow:contracts.reduce((sum,c) => sum + (ids.has(c.seller) ? c.collateral : c.escrow),0) + offers.reduce((sum,o) => sum + o.collateral,0),
+    clear:!alliances.length && !obligations.length && !offers.length && !contracts.length
+  };
+}
+
+export function botView(game, user) {
+  const b = game.state.bots || empty(), now = clock(game);
+  const stewards = {};
+  for (const c of owned(game, user.id)) {
+    const task = b.stewards[c.id];
+    if (task?.owner === user.id) stewards[c.id] = {...task, ...treasury(game,task,now)};
+  }
+  return {
+    enabled:b.enabled, stewardship:b.stewardship, maxFactions:MAX_FACTIONS, stewards,
+    factions:Object.values(b.factions).map(f => user.role === 'root'
+      ? {...f, review:review(game,f)} : {id:f.id, username:f.username})
+  };
+}
+
+function changeSteward(game, user, b, p, now) {
+  const c = game.city(user,p.cityId);
+  const old = b.stewards[c.id]?.owner === user.id ? b.stewards[c.id] : null;
+  if (['revoke','pause','resume'].includes(p.op)) {
+    requireValue(old && !old.revoked, '本城未授权托管');
+    if (p.op === 'resume') requireValue(b.stewardship, '世界未开放城市托管');
+    old.paused = p.op !== 'resume';
+    if (p.op === 'revoke') {
+      old.revoked = true;
+      for (const k of grants) old[k] = false;
+    }
+    return;
+  }
+  requireValue(p.op === 'save' && b.stewardship, '世界未开放城市托管');
+  requireValue(grants.every(k => typeof p[k] === 'boolean') && grants.some(k => p[k]), '请选择授权范围');
+  requireValue(integer(p.reserve,0,100000000) && integer(p.limit,0,100000000), '储备与预算须为 0 至 1 亿的整数');
+  // Keep both expenditure and cooldowns even across a revoke/re-authorize cycle.
+  b.stewards[c.id] = {
+    history:[], nextAt:now+stagger(c.id), periodAt:now, spent:0, ...old,
+    owner:user.id, cityId:c.id, paused:false, revoked:false, reserve:p.reserve, limit:p.limit,
+    ...Object.fromEntries(grants.map(k => [k,p[k]]))
+  };
+}
+
+function settings(game,p) {
+  requireValue(profiles.includes(p.profile) && integer(p.difficulty,1,5), '请选择有效的性格与难度');
+  requireValue(integer(p.maxCities,1,game.config.rules.maxCities), '城池上限超过世界允许范围');
+  requireValue(typeof p.trade === 'boolean' && typeof p.expand === 'boolean', '请明确交易与扩张权限');
+  const {profile,difficulty,maxCities,trade,expand} = p;
+  return {profile,difficulty,maxCities,trade,expand};
+}
+
+export function botAction(game, user, action, p = {}) {
+  const now = clock(game);
+  if (action !== 'botSteward') requireValue(user.role === 'root', '需要 root 权限');
+  const b = game.state.bots ??= empty();
+  if (action === 'botSteward') return changeSteward(game,user,b,p,now);
+  if (action === 'botSettings') {
+    requireValue(typeof p.enabled === 'boolean' && typeof p.stewardship === 'boolean', '请明确人机与托管开关');
+    b.enabled = p.enabled;
+    b.stewardship = p.stewardship;
+    game.log(`人机势力已${b.enabled?'开启':'关闭'}，城市托管已${b.stewardship?'开放':'关闭'}`);
+    return;
+  }
+  if (action === 'botAdd') {
+    requireValue(b.enabled, '请先开启人机势力');
+    const all = Object.values(b.factions);
+    requireValue(all.length < MAX_FACTIONS, '已达 AI 势力数量上限');
+    requireValue(typeof p.name === 'string' && /^[\p{L}\p{N}_-]{1,12}$/u.test(p.name), '势力名限 1–12 位文字、数字、下划线或短横线');
+    const username = `[AI] ${p.name}`, id = `bot-${randomUUID()}`;
+    requireValue(!all.some(f => f.username === username), 'AI 势力名重复');
+    b.factions[id] = {id,username,...settings(game,p),paused:false,history:[],nextAt:now + stagger(id),goal:'found',plans:{}};
+    game.log(`${username} 加入世界`);
+    return id;
+  }
+  requireValue(typeof p.id === 'string' && Object.hasOwn(b.factions,p.id), 'AI 势力不存在');
+  const f = b.factions[p.id];
+  if (action === 'botEdit') {
+    const next = settings(game,p);
+    requireValue(next.maxCities >= owned(game,f.id).length, '上限不能低于已拥有的城池数量');
+    Object.assign(f,next);
+    return;
+  }
+  if (action === 'botPause') {
+    requireValue(typeof p.paused === 'boolean', '请指定暂停状态');
+    f.paused = p.paused;
+    return;
+  }
+  requireValue(f.paused, '请先暂停该势力');
+  if (action === 'botCancelOffers') {
+    for (const o of game.state.offers.filter(o => o.owner === f.id && o.status === 'open')) {
+      game.coreAction(actor(f),'cancelOffer',{cityId:o.cityId,offerId:o.id});
+    }
+    return;
+  }
+  requireValue(action === 'botRemove' && p.confirm === f.username, '请输入完整势力名确认移除');
+  const report = review(game,f);
+  requireValue(report.clear, '仍有未结订单、运输、施工或联盟职责，暂不可移除');
+  for (const city of owned(game,f.id)) {
+    const last = owned(game,f.id).length === 1;
+    const {signature} = closurePreview(game.state,city,null,last);
+    game.coreAction(actor(f),'abandonCity',{cityId:city.id,confirm:city.name,mode:last?'relocate':'discard',signature,acceptLoss:true});
+  }
+  delete game.state.resettlements?.[f.id];
+  delete game.state.cityManagers?.[f.id];
+  delete game.state.profiles[f.id];
+  for (const c of game.state.cities) delete c.policy.players[f.id];
+  for (const a of game.state.alliances) delete a.external[f.id];
+  delete b.factions[f.id];
+  game.log(`${f.username} 已移除，释放 ${report.plots} 格领地`);
+}
+
+// Only public terrain, claims and city coordinates enter site selection. Bound the
+// scan on expanded worlds and rotate the window if the first area is occupied.
+function settlement(game, f, source) {
+  const {world,claims,cities} = game.state;
+  const {minX,minY,width,height,tiles} = world;
+  const margin = game.config.territory.margin + 1;
+  const count = Math.min(tiles.length, 400 + f.difficulty * 300);
+  const start = f.scan ?? Math.floor(tiles.length/2 - count/2);
+  f.scan = (start+count)%tiles.length;
+  let best, high = -Infinity;
+  for (let i=0;i<count;i++) {
+    const {x,y,terrain} = tiles[(start+i)%tiles.length];
+    if (!['plain','plateau','hill'].includes(terrain) || claims[`${x},${y}`]) continue;
+    const nearEdge = x<minX+margin || x>=minX+width-margin || y<minY+margin || y>=minY+height-margin;
+    if (cities.some(c => Math.max(Math.abs(c.x-x),Math.abs(c.y-y))<=2)) continue;
+    let score = nearEdge ? -40 : 0, water = false;
+    for (const key of game.area(x,y,1)) {
+      if (claims[key]) continue;
+      const [a,b] = key.split(',').map(Number);
+      if (a === x && b === y) continue;
+      const tile = game.tile(a,b);
+      if (['ocean','lake','river'].includes(tile.terrain)) continue;
+      water ||= game.nearWater(a,b);
+      score += 3 + (tile.deposit ? f.profile==='mining'?8:1 : 0) + (tile.terrain==='plain' && f.profile==='farming'?2:0);
+    }
+    if (water) score += 20;
+    if (source) score -= (Math.abs(x-source.x)+Math.abs(y-source.y))/4;
+    if (score > high) { high=score; best={x,y}; }
+  }
+  return best;
+}
+
+const has = (c,type) => c.buildings.some(b => b.type === type);
+const basic = ['water','food','vegetables','goods','clothing','meatProducts'];
+const demand = (game,c,k) => c.population*(game.config.needs[k]||0) + c.buildings.reduce((n,b) => n+(game.definition(b).input[k]||0)*b.level,0);
+const affordable = (c,cost,budget) => (cost.money||0)<=budget && Object.entries(cost).every(([k,v]) => c.stock[k]>=v);
+
+function construction(game,c,f,budget) {
+  if (c.buildings.some(b => b.readyAt) || game.constructionAvailable(c)<game.config.rules.constructionWorkers) return;
+  const plots = Object.entries(game.state.claims).filter(([,id]) => id===c.id).map(([key]) => {
+    const [x,y] = key.split(',').map(Number);
+    return game.tile(x,y);
+  }).filter(t => !(t.x===c.x && t.y===c.y) && !['ocean','lake','river'].includes(t.terrain) && !c.buildings.some(b => b.x===t.x && b.y===t.y));
+  const mining = plots.map(t => t.deposit).filter(Boolean);
+  const options = [];
+  const generates = c.buildings.some(b => game.definition(b).output.power);
+  if (!generates) options.push('wind','solar');
+  options.push('waterworks','farm');
+  if (c.population >= (c.housing ?? game.config.economy.housing)*.9) options.push('housing');
+  options.push('vegetableFarm');
+  if (f) {
+    const preferred = {
+      farming:['ranch','foodworks'], mining, industry:['textile','lumber','quarry'],
+      commercial:['lumber','quarry'], peaceful:['park','school'], expansion:['lumber','quarry']
+    };
+    options.push(...preferred[f.profile], 'lumber','quarry','textile',...mining);
+  }
+  for (const type of options) {
+    const def = game.config.buildings[type];
+    if (!def || has(c,type) || game.available(c)<def.workers || !affordable(c,game.buildingCost(type),budget)) continue;
+    const suitable = plots.filter(t => (!def.deposit || t.deposit===def.deposit) && (!def.waterSource || game.nearWater(t.x,t.y)));
+    const score = t => (game.config.terrains[t.terrain].bonus[type]||1) - (t.deposit ? 1 : 0) - (!def.waterSource && !has(c,'waterworks') && game.nearWater(t.x,t.y)?3:0);
+    const tile = suitable.sort((a,b) => score(b)-score(a))[0];
+    if (tile) return {action:'build', params:{type,x:tile.x,y:tile.y}, cost:game.buildingCost(type).money||0};
+  }
+}
+
+function conversion(game,c) {
+  for (const [need,spare] of [['food','vegetables'],['vegetables','food']]) {
+    if (c.stock[need] >= 2*demand(game,c,need) || c.stock[spare] < Math.max(30,8*demand(game,c,spare))) continue;
+    const b = c.buildings.find(b => !b.readyAt && b.type===(spare==='food'?'farm':'vegetableFarm'));
+    if (b) return {action:'convertFarm',params:{buildingId:b.id},resource:need};
+  }
+}
+
+function purchase(game,c,task,budget,difficulty,now) {
+  const {prices,trade,economy,rules} = game.config, state = game.state;
+  const needs = basic.map(resource => {
+    const rate = demand(game,c,resource), have = c.stock[resource]+inboundAmount(game,c,resource);
+    return {resource,rate,have,cycles:rate>0?have/rate:Infinity};
+  }).sort((a,b) => a.cycles-b.cycles);
+  let compared = 0;
+  for (const {resource:k,rate,have,cycles} of needs) {
+    if (cycles >= difficulty+1 || now < task.sold?.[k] || !Object.hasOwn(prices,k)) continue;
+    const target = Math.ceil((difficulty+5)*rate - have);
+    const room = Math.floor(game.room(c,k));
+    if (room<1 || state.offers.some(o => o.cityId===c.id && o.status==='open' && o.resource===k)) continue;
+    const cents = priceCents(prices[k]*economy.buyMultiplier);
+    let best;
+    for (const o of state.offers) {
+      if (o.kind!=='spot' || o.status!=='open' || o.owner===c.owner || o.resource!==k || o.amount>Math.min(room,2*target)) continue;
+      const price = payment(o.amount,alliancePrice(state,o,c.owner));
+      if (price>budget || price>payment(o.amount,cents)) continue;
+      const from = state.cities.find(v => v.id===o.cityId);
+      if (!from || from.readyAt) continue;
+      if (++compared>difficulty+1) break;
+      const workers = game.transportAvailable(c);
+      let quote;
+      // The normal transport selector receives the actual balance after paying
+      // for the order. Apply our tighter spending cap to that exact route.
+      try { quote = game.transportQuote(from,c,k,o.amount,c.stock.money-price,workers); } catch { continue; }
+      const cost = price+quote.fee;
+      if (quote.workers>workers || cost>budget || cost>payment(o.amount,cents) || quote.seconds>(cycles+1)*rules.cycleSeconds) continue;
+      const score = cost/o.amount + quote.seconds/rules.cycleSeconds*.01;
+      if (!best || score<best.score) best = {score,action:'buyOffer',params:{offerId:o.id},cost,resource:k,amount:o.amount};
+    }
+    if (best) return best;
+    const amount = Math.min(target,room,trade.maxAmount,Math.floor(state.shop.stock[k]||0),Math.floor(budget*100/Math.max(1,cents)));
+    if (amount>0 && cents>0) return {action:'shop',params:{resource:k,side:'buy',amount},cost:payment(amount,cents)};
+  }
+}
+
+function surplus(game,c,task,now) {
+  const {prices,trade} = game.config;
+  const open = game.state.offers.filter(o => o.owner===c.owner && o.status==='open');
+  if (open.length >= trade.maxOffers) return;
+  // Sell only what the city itself produces. Do not speculate with the owner's
+  // building materials, stock reserved for pending orders or inbound cargo.
+  const products = new Set(c.buildings.filter(b => !b.readyAt).flatMap(b => Object.keys(game.definition(b).output)));
+  let best;
+  for (const k of products) {
+    if (k==='power' || !Object.hasOwn(prices,k) || now<task.bought?.[k] || inboundAmount(game,c,k)>0 || open.some(o => o.resource===k && o.cityId===c.id)) continue;
+    const reserve = Math.max(60,12*demand(game,c,k),c.supplyThresholds[k]||0, ['wood','stone'].includes(k)?140:0);
+    const spare = Math.floor(c.stock[k]-reserve);
+    if (spare<8 || best && spare<=best.spare) continue;
+    const amount = Math.min(20,spare,trade.maxAmount);
+    const price = Math.max(trade.minUnitPrice,Math.min(trade.maxUnitPrice,priceCents(prices[k]*.95)/100));
+    best = {spare,action:'offer',params:{resource:k,amount,price,kind:'spot'}};
+  }
+  return best;
+}
+
+function choose(game,f,c,task,now) {
+  if (c.readyAt) return {goal:'building'};
+  if (c.salePrice || game.state.pendingActions.some(a => a.cityId===c.id)) return {goal:'committed'};
+  const difficulty = f?.difficulty ?? 3;
+  const budget = Math.max(0,Math.min(task.limit-task.spent,c.stock.money-task.reserve));
+  const build = f || task.care;
+  const buy = f ? f.trade : task.buy, sell = f ? f.trade : task.sell;
+  if (now >= (task.adjustAt||0) && (f || task.production)) {
+    task.adjustAt = now+30000;
+    const plan = conversion(game,c);
+    if (plan) return {...plan,goal:'crop'};
+  }
+  if (now >= (task.tradeAt||0) && (buy || sell)) {
+    task.tradeAt = now+30000;
+    const plan = buy && purchase(game,c,task,budget,difficulty,now);
+    if (plan) return {...plan,goal:'shortage'};
+    const listing = sell && surplus(game,c,task,now);
+    if (listing) return {...listing,goal:'surplus'};
+  }
+  if (build && now >= (task.buildAt||0)) {
+    const plan = construction(game,c,f,budget);
+    if (plan) {
+      task.buildAt = now+60000;
+      return {...plan,goal:'construction'};
+    }
+  }
+  if (f && f.expand && now >= (f.expandAt||0) && owned(game,f.id).length<f.maxCities && owned(game,f.id).length<game.config.rules.maxCities && has(c,'waterworks') && has(c,'farm') && c.stock.water>50 && c.stock.food>50 && game.available(c)>=game.config.rules.foundingWorkers && affordable(c,game.config.rules.foundingCost,budget)) {
+    f.expandAt = now+(f.profile==='expansion'?180000:300000);
+    const pos = settlement(game,f,c);
+    if (pos) return {action:'found',params:{...pos,sourceCityId:c.id,name:`${f.username} ${owned(game,f.id).length+1}`},cost:game.config.rules.foundingCost.money||0,goal:'expand'};
+  }
+  return {goal:budget<1 && (build || buy)?'reserve':'monitor'};
+}
+
+function decide(game,entry,now) {
+  const f = entry.cityId ? null : entry;
+  const user = f ? actor(f) : {id:entry.owner,role:'player'};
+  const cities = owned(game,user.id);
+  let c, task, plan;
+  if (f && !cities.length) {
+    const pos = settlement(game,f);
+    if (!pos) { f.goal='land'; return; }
+    plan = {action:'found',params:{...pos,name:`${f.username} 1`},goal:'found'};
+  } else {
+    if (f) {
+      f.cursor = ((f.cursor??-1)+1)%cities.length;
+      c = cities[f.cursor];
+      task = f.plans[c.id] ??= {limit:900,reserve:250,periodAt:now,spent:0};
+    } else {
+      c = game.city(user,entry.cityId);
+      user.username = c.ownerName;
+      task = entry;
+    }
+    Object.assign(task,treasury(game,task,now));
+    plan = choose(game,f,c,task,now);
+  }
+  entry.goal = plan.goal;
+  delete entry.issue;
+  if (!plan.action) return;
+  const {action,params,cost=0} = plan;
+  const resource = plan.resource || params.resource;
+  const result = game.action(user,action,{...params,cityId:c?.id});
+  if (task) {
+    task.spent += cost;
+    if (['shop','buyOffer'].includes(action)) (task.bought ??= {})[resource] = now+300000;
+    if (action==='offer') (task.sold ??= {})[resource] = now+300000;
+  }
+  entry.history.unshift({at:now,action,reason:plan.goal,cityId:c?.id || result,city:c?.name || params.name,
+    type:params.type,resource,amount:plan.amount || params.amount,cost,offerId:params.offerId});
+  entry.history.length = Math.min(12,entry.history.length);
+}
+
+export function tickBots(game, now = clock(game)) {
+  const b = game.state.bots;
+  if (!b || game.state.paused || (!b.enabled && !b.stewardship)) return;
+  const due = [];
+  if (b.enabled) for (const f of Object.values(b.factions)) if (!f.paused && now>=f.nextAt) due.push(f);
+  if (b.stewardship) for (const task of Object.values(b.stewards)) {
+    if (task.paused || task.revoked || now<task.nextAt) continue;
+    if (!game.state.cities.some(c => c.id===task.cityId && c.owner===task.owner)) {delete b.stewards[task.cityId]; continue;}
+    due.push(task);
+  }
+  for (const entry of due.sort((a,b) => a.nextAt-b.nextAt).slice(0,MAX_DECISIONS)) {
+    entry.nextAt = now+10000;
+    try { decide(game,entry,now); } catch (error) {
+      // A rejected regular action rolls back its own changes. Do not block the
+      // rest of the simulation, or retry a failed order in a tight loop.
+      entry.issue = error.message;
+      entry.history.unshift({at:now,reason:entry.goal,error:error.message,cost:0});
+      entry.history.length = Math.min(12,entry.history.length);
+    }
+  }
+}

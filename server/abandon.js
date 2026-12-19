@@ -14,7 +14,7 @@ export function abandonCity(game,user,p) {
     if (city.id === target.id) throw new Error('请选择其他城池 / Choose another city');
     game.ready(target);
   }
-  const preview = closurePreview(state,city,target && {...target,capacity:game.capacity(target)},last);
+  const preview = closurePreview(state,city,target,last);
   if (preview.signature !== p.signature) throw new Error('城池已变化，请重新确认 / City changed. Review again.');
   if (p.mode === 'discard' && p.acceptLoss !== true) throw new Error('请确认放弃全部库存 / Confirm loss of stock');
   if (target) {
@@ -29,6 +29,7 @@ export function abandonCity(game,user,p) {
   record.slots = Math.max(record.slots,owned.length);
   if (last) record.stock = {...city.stock};
   for (const key of preview.plots) { delete state.claims[key]; delete state.rails[key]; }
+  delete state.bots?.stewards?.[city.id];
   state.cities = state.cities.filter(c=>c.id!==city.id);
   for (const c of state.cities) c.transferRules = c.transferRules.filter(r=>r.to!==city.id);
   if (state.cityBooks) delete state.cityBooks[`city:${city.id}`];

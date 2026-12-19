@@ -2,6 +2,22 @@ import { isDeepStrictEqual } from 'node:util';
 import { MAX_PLAN, previewPlan } from '../shared/planning.js';
 import { railAction } from './infrastructure.js';
 
+// Inventory can fall as residents consume it during confirmation. Existing stock is
+// always retained. Require a new review for any increase in projected cargo loss.
+function sameRemoval(expected, actual) {
+  if (!Array.isArray(expected?.storage) || expected.storage.length !== actual.storage.length) return false;
+  const storage=[];
+  for (const [i,row] of actual.storage.entries()) {
+    const accepted=expected.storage[i];
+    if (!accepted || !accepted.loss || !accepted.excess) return false;
+    for (const [key,amount] of Object.entries(row.loss)) {
+      if (!Number.isFinite(accepted.loss[key]) || amount > accepted.loss[key]) return false;
+    }
+    storage.push({...accepted,excess:row.excess,loss:row.loss});
+  }
+  return isDeepStrictEqual({...expected,storage},actual);
+}
+
 // Game.action owns the transaction. Validate the complete draft before starting any work.
 export function applyPlan(game,user,{cityId,items,expectedCost,expectedRemoval}) {
   const city=game.city(user,cityId);
@@ -20,7 +36,7 @@ export function applyPlan(game,user,{cityId,items,expectedCost,expectedRemoval})
   }
   if (quote.removal) {
     const removal=quote.removal;
-    if(!isDeepStrictEqual(expectedRemoval,removal))throw new Error('拆除影响已变化，请重新确认 / Review the updated removal');
+    if(!sameRemoval(expectedRemoval,removal))throw new Error('拆除影响已变化，请重新确认 / Review the updated removal');
     const ids=new Set(items.filter(i=>i.kind==='demolish').map(i=>i.buildingId));
     city.buildings=city.buildings.filter(b=>!ids.has(b.id));
     for(const item of items)if(item.kind==='removeRail')railAction(game,user,'removeRail',{cityId,x:item.x,y:item.y});

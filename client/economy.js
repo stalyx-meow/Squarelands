@@ -37,6 +37,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     const alerts = [];
     for (const row of panel.querySelectorAll('.warehouse-row[data-resource]')) {
       const key = row.dataset.resource;
+      if (key === 'power') continue;
       const time = depletion(city.stock[key], city.rates[key], seconds);
       const urgent = time !== null && time <= seconds * 3 && (time > 0 || getState().settings.needs[key] > 0);
       if (urgent) alerts.push(title(key));
@@ -46,8 +47,23 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     panel.querySelector('.warehouse-capacity').insertAdjacentHTML('afterend', `<div class="eco-forecast" data-no-i18n>
       <span>${t('按当前净消耗估算剩余时间，不计之后的补货。','Time left at the current net consumption rate, excluding future restocks.')}
       ${alerts.length ? `<b class="eco-down">${t('三周期内短缺','Low within three cycles')} · ${alerts.join(' / ')}</b>` : ''}</span>
+      <button class="outline" data-eco-flows>${t('库存变化','Stock changes')}</button>
       <button class="outline" data-eco-book>${t('城市损益表','City finances')}</button></div>`);
+    panel.querySelector('[data-eco-flows]').onclick = () => stockFlows(city.id);
     panel.querySelector('[data-eco-book]').onclick = () => finances(city.id);
+  }
+  function stockFlows(id, previous = false) {
+    const book = getState().economy.books[id];
+    if(!book) return;
+    const reasons = {output:t('生产','Produced'), input:t('原料与用电','Inputs'), consume:t('居民消费','Residents'),
+      loss:t('仓满损耗与弃电','Overflow and energy losses'), transfer:t('运输','Shipments'), freight:t('机场用油','Airport fuel'),
+      shop:t('官方商城','Shop'), trade:t('贸易','Trade'), escrow:t('挂单与撤回','Listings'), autoSale:t('自动出售','Auto sales'), construction:t('建设与拆除','Construction')};
+    const rows=Object.entries((previous ? book.lastFlows : book.flows) || {});
+    openDialog(`<section class="eco-dialog" data-no-i18n><h2>${t('库存变化','Stock changes')}</h2>
+      <div class="tabs"><button data-flow-period="now" class="${previous?'':'active'}">${t('本周期','This cycle')}</button><button data-flow-period="last" class="${previous?'active':''}">${t('上一周期','Previous cycle')}</button></div>
+      <table class="eco-table"><tbody>${rows.map(([key,changes])=>`<tr><th>${title(key)}<br>${signed(Object.values(changes).reduce((a,b)=>a+b,0))}</th><td>${Object.entries(changes).map(([reason,n])=>`${reasons[reason]||t('其他','Other')} ${signed(n)}`).join(' · ')}</td></tr>`).join('')}</tbody></table>
+      ${rows.length?'':`<p>${t('本期暂无库存变化。','No recorded changes.')}</p>`}</section>`);
+    for(const button of document.querySelectorAll('[data-flow-period]'))button.onclick=()=>stockFlows(id,button.dataset.flowPeriod==='last');
   }
   function finances(id, range = 'recent') {
     const city = current();
@@ -56,6 +72,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     const periods = range === 'total' ? [book.total] : range === 'current' ? [book.current] : book.recent.slice(0, 6).concat(book.current);
     const { income, expense, net, rows } = summarize(periods);
     const categories = {
+      maintenance:t('建筑维护','Maintenance'), services:t('公共服务','Public services'),
       tax: t('居民税收','Taxes'), shop: t('官方商城与自动出售','Shop and auto sales'), trade: t('玩家贸易','Player trades'),
       construction: t('建设与拆除','Construction'), escrow: t('合约托管与赔付','Escrow and claims'), freight: t('运输费用','Freight'),
       toll: t('通行税','Tolls'), transfer: t('城际调拨','Transfers'), property: t('城池交易','City sales'), other: t('其他收支','Other')
@@ -158,7 +175,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     reportButton.hidden = !state.economy;
     if (report && report.to !== seen) {
       seen = report.to;
-      if (state.serverTime - report.to < 10000) toast(t('离线报告已生成，点账号菜单查看。','Your report is ready in the account menu.'));
+      if ((state.wallTime ?? Date.now()) - report.to < 10000) toast(t('离线报告已生成，点账号菜单查看。','Your report is ready in the account menu.'));
     }
     const city = current();
     if (!state.economy || !city) return;

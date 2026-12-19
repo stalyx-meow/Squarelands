@@ -1,3 +1,5 @@
+import { capacityFor, occupied, storageGroup } from './storage.js';
+
 // Used by both the confirmation sheet and the authoritative transaction.
 export const reasons = {
   building: ['等待本城和建筑施工、升级完成', 'Wait for construction and upgrades to finish'],
@@ -23,16 +25,19 @@ export function closurePreview(state, city, destination, last) {
   const plots = Object.keys(state.claims).filter(key => state.claims[key] === city.id);
   const rails = plots.filter(key => state.rails[key]);
   const routes = state.cities.reduce((count, c) => count + (c.transferRules || []).filter(r => c.id === city.id || r.to === city.id).length, 0);
-  const inbound = {}, saved = {}, lost = {};
+  const inbound = {}, saved = {}, lost = {}, assigned = {};
   if (destination) for (const sh of state.shipments) {
     if (sh.to !== destination.id || sh.status !== 'transit') continue;
     for (const [key,n] of Object.entries(sh.cargo || {[sh.resource]:sh.amount})) inbound[key] = (inbound[key] || 0) + n;
   }
   for (const [key,n] of Object.entries(city.stock)) {
     if (!n) continue;
-    const room = last ? Infinity : !destination ? 0 : key === 'money' ? Infinity : Math.max(0, destination.capacity - destination.stock[key] - (inbound[key] || 0));
+    const group = storageGroup(key);
+    const room = last ? Infinity : !destination || key === 'power' ? 0 : Math.max(0,
+      capacityFor(destination,key,state.settings) - occupied(destination.stock,key) - occupied(inbound,key) - (assigned[group] || 0));
     const take = Math.round(Math.min(n,room)*100)/100;
     if (take) saved[key] = take;
+    assigned[group] = (assigned[group] || 0) + take;
     const overflow = Math.round((n-take)*100)/100;
     if (overflow) lost[key] = overflow;
   }

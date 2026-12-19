@@ -15,6 +15,15 @@
 .plan-tools button {flex:1;font-size:13px;min-height:34px;border-radius:5px;white-space:nowrap}
 .plan-tools button[aria-pressed=true] {background:var(--ink);color:var(--paper)}
 .plan-body {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.plan-pick {width:100%;text-align:left;border:1px solid #cbb990;border-radius:7px;padding:5px 8px;background:#fffaf0;color:var(--ink)}
+.plan-selection {display:grid;flex:1;gap:1px;line-height:1.25}
+.plan-selection strong {font-size:15px}
+.plan-selection small {font-size:12px;font-weight:500;color:var(--muted)}
+.plan-change {flex:none;font-size:13px;font-weight:700;border-radius:5px;padding:6px 10px;background:#f5dfa6}
+.plan-pick:is(:hover,:focus-visible) {background:#fff4d2;border-color:#bd8c35}
+.plan-pick:active .plan-change {background:var(--gold)}
+.build-catalog .building-card[aria-pressed=true] {background:#fff4d2;border-color:#bd8c35;box-shadow:inset 0 0 0 1px #bd8c35}
+.plan-current {display:inline-block;margin-top:4px;color:#1d5139;font-size:13px;font-weight:700}
 .plan-pick canvas {flex:none;width:38px;height:38px;image-rendering:pixelated}
 #planning-panel :is(input,select) {min-width:0;flex:1;height:38px;padding:4px 7px;font-size:14px}
 #planning-panel .outline {white-space:nowrap;min-height:38px;padding:6px;font-size:13px}

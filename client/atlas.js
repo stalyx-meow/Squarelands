@@ -753,6 +753,27 @@ function refinery(r) {
   r(15,20,2,5,ink);
 }
 
+function storageFacility(r,type) {
+  if (type==='oilTank'||type==='fuelTank'||type==='granary') {
+    const grain=type==='granary', stripe=grain?brass:type==='oilTank'?slate:'#cf5537';
+    for (const [x,y] of [[3,7],[16,11]]) {
+      box(r,x,y,13,28-y,grain?'#dfb465':shine,steel);
+      r(x+2,y+1,2,25-y,white);
+      r(x+1,y+6,11,3,stripe);
+      r(x+1,25,11,2,slate);
+      for(let i=0;i<4;i++)r(x+2+i,y-1-i,9-2*i,1,grain?wood:slate);
+      r(x+5,y-5,3,2,ink);
+    }
+    return;
+  }
+  house(r,'warehouse',greenRoof);
+  box(r,10,9,12,12,type==='battery'?slate:type==='coldStorage'?'#409cc1':'#dc9248',ink);
+  const symbol=type==='battery'?['....yy.','...yy..','..yy...','.yyyyy.','...yy..','..yy...','.y.....']:
+    type==='coldStorage'?['...w...','.w.w.w.','..www..','wwwwwww','..www..','.w.w.w.','...w...']:
+      ['.......','.i.i.i.','iiiiiii','yyyyyyy','ggggggg','.ttttt.','.......'];
+  motif(r,12,11,symbol);
+}
+
 function powerPlant(r,coal) {
   if (coal) {
     chimney(r,21,5);
@@ -817,6 +838,7 @@ function architecture(r, type, colors, level) {
   else if (type==='wind') turbine(r);
   else if (type==='solar') solar(r);
   else if (type==='waterworks') waterworks(r);
+  else if (['battery','oilTank','fuelTank','granary','coldStorage','foodStorage'].includes(type)) storageFacility(r,type);
   else if (type==='refinery') refinery(r);
   else if (type==='thermal'||type==='generator') powerPlant(r,type==='thermal');
   else if (type==='foodworks'||type==='textile') workshop(r,type==='foodworks');

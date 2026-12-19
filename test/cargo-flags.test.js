@@ -24,6 +24,8 @@ test('mixed cargo pays once, shares workers and survives a save with per-resourc
   assert.equal(g.state.shipments.length,1);assert.equal(g.view(guest).shipments.length,0);
   assert.equal(a.stock.money,9990-sh.fee);assert.equal(a.stock.wood,140);
   assert.equal(inboundAmount(g,b,'wood'),10);assert.equal(inboundAmount(g,b,'stone'),10);
+  // Keep the forced overflow in place across the intermediate simulation steps.
+  b.thresholds.wood=null;
   b.stock.wood=g.capacity(b)-4;
   const loaded=new Game(JSON.parse(JSON.stringify(g.state)));
   loaded.tick(sh.arriveAt+1);

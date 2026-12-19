@@ -40,6 +40,12 @@ export const BUILDINGS = {
   farm: b('粮田', '❧', '生产', { money: 65, wood: 15, stone: 5 }, 4, { food: 18 }, { water: 2 }, { power: 0 }),
   ranch: b('养殖场', '♧', '生产', { money: 100, wood: 25, stone: 10 }, 5, { meat: 8 }, { food: 6, water: 2 }),
   warehouse: b('仓库', '▤', '城市', { money: 90, wood: 30, stone: 15 }, 1, {}, {}, { storage: 600, power: 0 }),
+  battery: b('储能电站', 'ϟ', '设施', { money: 190, stone: 20, iron: 12, copper: 6 }, 1, {}, {}, { storage: 180, power: 0, chargeRate: 24, dischargeRate: 24, chargeEfficiency: .9, dischargeEfficiency: .9 }),
+  oilTank: b('原油储罐', '◉', '设施', { money: 115, stone: 20, iron: 10 }, 1, {}, {}, { storage: 300, power: 0 }),
+  fuelTank: b('燃油储罐', '♦', '设施', { money: 125, stone: 20, iron: 10 }, 1, {}, {}, { storage: 300, power: 0 }),
+  granary: b('粮仓', '❧', '城市', { money: 70, wood: 25, stone: 10 }, 1, {}, {}, { storage: 500, power: 0 }),
+  coldStorage: b('冷藏仓库', '❄', '城市', { money: 130, stone: 25, iron: 8 }, 1, {}, {}, { storage: 450, power: 0 }),
+  foodStorage: b('食品仓库', '▧', '城市', { money: 80, wood: 25, stone: 15 }, 1, {}, {}, { storage: 400, power: 0 }),
   housing: b('居民区', '▥', '城市', { money: 85, wood: 25, stone: 20 }, 0, {}, {}, { housing: 60, power: 0 }),
   school: b('学校', '⚑', '民生', { money: 170, wood: 30, stone: 35 }, 5, {}, {}, { education: 1, comfort: 4 }),
   park: b('公园', '♠', '民生', { money: 70, wood: 20, stone: 10 }, 2, {}, { water: 1 }, { comfort: 10, power: 0 }),
@@ -52,8 +58,8 @@ export const BUILDINGS = {
   solar: b('光伏电站', '▱', '设施', { money: 170, stone: 20, copper: 8 }, 2, { power: 12 }, {}, { power: 0 }),
   waterworks: b('自来水厂', '≈', '设施', { money: 100, wood: 20, stone: 20 }, 3, { water: 30 }, {}, { waterSource: true, power: 1 })
 };
-export const START_STOCK = { ironOre: 0, copperOre: 0, goldOre: 0, silverOre: 0, rareOre: 0, fuel: 0, vegetables: 150, clothing: 150, meatProducts: 60, money: 2200, wood: 220, stone: 180, iron: 45, coal: 70, copper: 20, gold: 0, silver: 0, rare: 0, oil: 0, food: 260, meat: 30, goods: 150, water: 300, power: 220 };
+export const START_STOCK = { ironOre: 0, copperOre: 0, goldOre: 0, silverOre: 0, rareOre: 0, fuel: 0, vegetables: 150, clothing: 150, meatProducts: 60, money: 2200, wood: 220, stone: 180, iron: 45, coal: 70, copper: 20, gold: 0, silver: 0, rare: 0, oil: 0, food: 260, meat: 30, goods: 150, water: 300, power: 0 };
 export const PRICES = { ironOre: 5, copperOre: 6, goldOre: 22, silverOre: 12, rareOre: 25, fuel: 20, vegetables: 3, clothing: 8, meatProducts: 12, wood: 4, stone: 4, iron: 10, coal: 5, copper: 12, gold: 45, silver: 24, rare: 50, oil: 16, food: 3, meat: 8, goods: 7, water: 2, power: 3 };
-export const RULES = { width: 40, height: 32, tickSeconds: 2, cycleSeconds: 30, shopSeconds: 300, shopStock: 700, maxCityLevel: 5, maxBuildingLevel: 5, foundingSeconds: 25, foundingCost: { money: 700, wood: 70, stone: 60 }, baseStorage: 600 };
+export const RULES = { width: 40, height: 32, tickSeconds: 2, cycleSeconds: 30, shopSeconds: 300, shopStock: 700, maxCityLevel: 5, maxBuildingLevel: 5, foundingSeconds: 25, foundingCost: { money: 700, wood: 70, stone: 60 }, baseStorage: 600, baseGranary: 350, baseColdStorage: 300, baseFoodStorage: 200 };
 export function buildingCost(type, level = 1) { return Object.fromEntries(Object.entries(BUILDINGS[type].cost).map(([k,v]) => [k, Math.ceil(v * Math.pow(1.65, level - 1))])); }
 export function cityCost(level) { return { money: 450 * level, wood: 80 * level, stone: 90 * level, iron: 15 * level }; }

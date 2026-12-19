@@ -72,6 +72,8 @@ test('blueprints are relative, omit private state and skip matching buildings or
   assert.deepEqual(layout,[farm(-1,0),rail(-1,0)]);
   assert.deepEqual(placeLayout(layout,c,g.state),[]);
   const target=g.city(user,g.found(user,{x:10,y:11,sourceCityId:c.id}));target.readyAt=null;
+  // Colonies receive no free iron. Import enough to lay the track.
+  g.action(user,'shop',{cityId:target.id,side:'buy',resource:'iron',amount:2});
   const items=placeLayout(layout,target,g.state);
   assert.deepEqual(items,[farm(9,11),rail(9,11)]);
   applyPlan(g,user,{cityId:target.id,items,expectedCost:previewPlan(g.state,target,items).cost});
@@ -187,4 +189,71 @@ test('late credit failure during combined removal rolls back buildings, rails, b
   g.credit=(city,key,...args)=>{if(key==='wood')throw new Error('late failure');return credit(city,key,...args);};
   assert.throws(()=>g.action(user,'plan',request),/late failure/);
   assert.deepEqual(g.state,before);
+});
+
+test('mixed construction and upgrades distinguish cold, fuel and ordinary storage',()=>{
+  const {g,c}=setup();
+  c.buildings.push({id:'cold',type:'coldStorage',x:4,y:4,level:2,overrides:{storage:100}});
+  const quote=previewPlan(g.state,c,[upgrade(c.buildings[0]),{...farm(4,5),type:'fuelTank'},{...farm(6,5),type:'warehouse'}]);
+  const rows=Object.fromEntries(quote.storage.map(row=>[row.type,row]));
+  assert.deepEqual(rows.coldStorage.keys,['vegetables','meatProducts','meat']);
+  assert.equal(rows.coldStorage.before,500);
+  assert.equal(rows.coldStorage.after,600);
+  assert.equal(rows.fuelTank.after,300);
+  assert.equal(rows.warehouse.after,1200);
+  assert.ok(!rows.warehouse.keys.some(k=>['fuel','food','oil','goods','vegetables','power','money'].includes(k)));
+});
+
+test('batch salvage reserves inbound space after removing all selected warehouses and honors upgrades',()=>{
+  const {g,c}=setup();
+  c.buildings=[{id:'a',type:'warehouse',x:4,y:4,level:1},{id:'b',type:'warehouse',x:4,y:5,level:1},
+    {id:'retained',type:'warehouse',x:4,y:6,level:1,readyAt:g.now()+60000,upgrading:true,overrides:{storage:50}}];
+  c.stock.wood=636;
+  g.state.shipments.push({status:'transit',to:c.id,resource:'wood',amount:10,arriveAt:g.now()+5000});
+  const items=c.buildings.slice(0,2).map(demolish);
+  const request=removalRequest(g,c,items),r=request.expectedRemoval;
+  assert.equal(r.capacity,650);
+  assert.equal(r.refund.wood,4);
+  assert.equal(r.overflow.wood,14);
+  assert.deepEqual(r.storage[0].reserved,{wood:10});
+  assert.deepEqual(r,removalRequest(g,c,items.slice().reverse()).expectedRemoval);
+  g.action(user,'plan',request);
+  assert.equal(c.stock.wood,640);
+  assert.equal(g.room(c,'wood'),0);
+});
+
+test('cold storage demolition keeps existing stock, counts shared transit once and protects legacy deliveries',()=>{
+  const {g,c}=setup();
+  c.buildings=[{id:'cold',type:'coldStorage',x:4,y:4,level:1},{id:'oil',type:'oilTank',x:4,y:5,level:1}];
+  Object.assign(c.stock,{oil:250,vegetables:280,meat:0,meatProducts:0});
+  const arrival=g.now()+1000;
+  g.state.shipments.push({status:'transit',to:c.id,resource:'meat',amount:8,legacyDelivery:true,arriveAt:arrival},
+    {status:'transit',to:c.id,cargo:{meat:10,vegetables:10},arriveAt:arrival},
+    {status:'transit',to:c.id,resource:'oil',amount:40,arriveAt:arrival});
+  const request=removalRequest(g,c,c.buildings.map(demolish));
+  const [cold,oil]=request.expectedRemoval.storage;
+  assert.deepEqual(cold.reserved,{meat:18,vegetables:10});
+  assert.deepEqual(cold.loss,{vegetables:8});
+  assert.deepEqual(oil.excess,{oil:250});
+  assert.deepEqual(oil.loss,{oil:40});
+  g.action(user,'plan',request);
+  assert.equal(c.stock.oil,250);
+  assert.equal(c.stock.vegetables,280);
+  assert.equal(g.room(c,'meat'),0);
+});
+
+
+test('storage removal survives normal consumption but requires review for increased inbound losses',()=>{
+  const {g,c}=setup();
+  c.buildings=[{id:'cold',type:'coldStorage',x:4,y:4,level:1}];
+  Object.assign(c.stock,{vegetables:290,meat:0,meatProducts:0});
+  g.state.shipments.push({status:'transit',to:c.id,resource:'meat',amount:25,arriveAt:g.now()+10000});
+  const request=removalRequest(g,c,c.buildings.map(demolish));
+  c.stock.vegetables=295;
+  assert.throws(()=>g.action(user,'plan',request),/拆除影响/);
+  assert.equal(c.buildings.length,1);
+  c.stock.vegetables=285;
+  const result=g.action(user,'plan',request);
+  assert.equal(result.removal.storage[0].loss.meat,10);
+  assert.equal(c.buildings.length,0);
 });

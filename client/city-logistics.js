@@ -8,7 +8,7 @@ export function logisticsControls(c, state, escape, en = false, section = 'all')
     return en ? (globalThis.SquarelandsI18n?.entries[source] ?? source) : source;
   };
   const { rules, automation, trade } = state.settings;
-  const resourceOptions = keys => keys.map(k => `<option value="${k}">${name(k)}</option>`).join('');
+  const resourceOptions = keys => keys.filter(k=>k!=='power').map(k => `<option value="${k}">${name(k)}</option>`).join('');
   const reservation = (id, value, title, caption) => `
     <article class="info-card spaced">
       <h3>${title}</h3>
@@ -50,7 +50,7 @@ export function logisticsControls(c, state, escape, en = false, section = 'all')
         ${supply ? `<button id="auto-supply" class="outline" aria-pressed="${c.autoSupply}">${c.autoSupply ? t('关闭自动补货', 'Disable restocking') : t('开启自动补货', 'Enable restocking')}</button>` : ''}
       </div>
       <p class="muted">${caption}</p>
-      <form id="${id}" class="form-grid" data-default="${Number((ratio * c.capacity).toFixed(2))}">
+      <form id="${id}" class="form-grid" data-ratio="${ratio}">
         <label>${t('物资', 'Resource')}<select name="resource">${resourceOptions(keys)}</select></label>
         <label>${t('模式', 'Mode')}<select name="mode">
           <option value="default">${t('默认', 'Default')} ${percent}%</option>
@@ -69,12 +69,25 @@ export function logisticsControls(c, state, escape, en = false, section = 'all')
   function transfers() {
     const others = state.cities.filter(v => v.owner === c.owner && v.id !== c.id && !v.readyAt);
     const status = {
+      'waiting-load': t('未满最低装载量，等待合单','Waiting for minimum load'),
+      stock:t('发货城可用库存不足','Insufficient surplus'), capacity:t('接收城可用仓储不足','Destination full'), workers:t('运输工人不足','Not enough crew'),
       waiting: t('等待首期', 'Waiting'), sent: t('已发车', 'Sent'), partial: t('部分发车', 'Partially sent'),
       'stock-workers-capacity': t('库存、空闲工人或接收容量不足', 'Insufficient stock, workers or capacity'),
       funds: t('运费不足', 'Insufficient funds'), 'route-workers': t('路线不通或工人不足', 'Route blocked or insufficient workers'),
       'target-building': t('目的城尚未完工', 'Destination under construction')
     };
+    const policy=c.dispatchPolicy || {minLoad:1,maxWait:0,priority:''}, last=c.dispatchStatus;
     return `<article class="info-card spaced">
+      <h3>${t('自动发车策略','Automatic dispatch')}</h3>
+      <p class="muted">${t('适用于本城发出的补货和周期调拨。优先物资有货即发，其他货物等到满载或超时。等待设为 0 可立即发车。','For outbound restocks and scheduled loads. Priority cargo goes first. Other trips wait for the minimum load or timeout. Set zero wait for immediate dispatch.')}</p>
+      <form id="dispatch-policy-form" class="form-grid">
+        <label>${t('最低装载量','Minimum load')}<input type="number" name="minLoad" value="${policy.minLoad}" min="1" max="${trade.maxAmount}" required></label>
+        <label>${t('最长等待（模拟秒）','Wait limit (game seconds)')}<input type="number" name="maxWait" value="${policy.maxWait}" min="0" max="3600" required></label>
+        <label>${t('优先物资','Priority cargo')}<select name="priority"><option value="">${t('无','None')}</option>${resourceOptions(Object.keys(RESOURCES)).replace(`value="${policy.priority}"`,`value="${policy.priority}" selected`)}</select></label>
+        <button class="outline">${t('保存发车策略','Save dispatch rules')}</button>
+      </form>
+      ${last?`<p>${escape(state.cities.find(city=>city.id===last.to)?.name||'—')} · ${status[last.reason]} · ${last.total}${last.until?` · ${Math.max(0,Math.ceil((last.until-state.serverTime)/1000))} s`:''}</p>`:''}
+    </article><article class="info-card spaced">
       <h3>${t('每周期城池调配', 'Periodic transfers')}</h3>
       <p class="muted">${t(`每 ${rules.cycleSeconds} 秒发货一次，缺货时部分发货或跳过。再次保存同一目的城和物资会更新数量。`,
         `Ship every ${rules.cycleSeconds}s. Shortages reduce or skip shipments. Saving the same resource and destination updates the amount.`)}</p>
@@ -119,7 +132,7 @@ export function bindLogisticsControls(node, c, act, drafts = new Map()) {
       value.required = mode.value === 'custom';
       value.readOnly = mode.value === 'disabled';
       if (value.readOnly) value.value = '';
-      if (mode.value === 'default') value.value = form.dataset.default;
+      if (mode.value === 'default') value.value = Number(((c.capacities?.[resource.value] ?? c.capacity) * Number(form.dataset.ratio)).toFixed(2));
     }
     function selectResource() {
       const key = resource.value;
@@ -140,6 +153,12 @@ export function bindLogisticsControls(node, c, act, drafts = new Map()) {
   }
   bindThreshold('supply-threshold-form', 'supplyThreshold', c.supplyLimits, c.supplyThresholds);
   bindThreshold('threshold-form', 'threshold', c.saleLimits, c.thresholds);
+  const policy = node.querySelector('#dispatch-policy-form');
+  if (policy) policy.onsubmit = event => {
+    event.preventDefault();
+    const {minLoad,maxWait,priority}=policy.elements;
+    act('dispatchPolicy',{cityId:c.id,minLoad:minLoad.valueAsNumber,maxWait:maxWait.valueAsNumber,priority:priority.value});
+  };
   const periodic = node.querySelector('#periodic-transfer-form');
   if (periodic) periodic.onsubmit = event => {
     event.preventDefault();

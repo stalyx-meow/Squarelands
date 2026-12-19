@@ -22,6 +22,14 @@ export function recordFunds(game, city, change, reason = 'other') {
   }
 }
 
+// Inventory entries are separate from the cash book and use signed units.
+export function recordStock(game, city, key, delta, reason = 'other') {
+  if (!delta || key === 'money') return;
+  const ledger = book(game, city);
+  const row = (ledger.flows ??= {})[key] ??= {};
+  row[reason] = (row[reason] || 0) + delta;
+}
+
 export function recordDelivery(game, city) {
   if (city) book(game, city).deliveries++;
 }
@@ -37,6 +45,8 @@ export function closePeriods(game, elapsed) {
       ledger.recent.unshift(ledger.current);
       ledger.recent.length = Math.min(ledger.recent.length, 12);
       ledger.current = {};
+      ledger.lastFlows = ledger.flows || {};
+      ledger.flows = {};
     }
   }
 }
@@ -89,8 +99,8 @@ export function economyView(game, user, now = Date.now()) {
     manager.seen = current;
   }
   const books = Object.fromEntries(cities.map(c => {
-    const { total, current, recent } = book(game, c);
-    return [c.id, { total, current, recent }];
+    const { total, current, recent, flows, lastFlows } = book(game, c);
+    return [c.id, { total, current, recent, flows, lastFlows }];
   }));
   return { books, templates: manager.templates, report: manager.report };
 }
@@ -100,6 +110,8 @@ function checkRules(game, city, settings) {
     const value = settings[key];
     if (!Number.isSafeInteger(value) || value < 0 || value > 100000) throw new Error('工人预留无效 / Invalid worker reserve');
   }
+  delete settings.thresholds.power;
+  delete settings.supplyThresholds.power;
   for (const [table, keys] of [[settings.thresholds, game.config.prices], [settings.supplyThresholds, RESOURCES]]) {
     for (const [key, value] of Object.entries(table)) {
       if (!Object.hasOwn(keys, key) || !(value === null || Number.isFinite(value) && value >= 0 && value <= 1e6)) {
@@ -107,8 +119,9 @@ function checkRules(game, city, settings) {
       }
     }
   }
-  const cap = game.capacity(city);
   for (const key of Object.keys(game.config.prices)) {
+    if (key === 'power') continue;
+    const cap = game.capacity(city, key);
     const floor = Object.hasOwn(settings.supplyThresholds, key) ? settings.supplyThresholds[key] : cap * game.config.automation.supplyRatio;
     const limit = Object.hasOwn(settings.thresholds, key) ? settings.thresholds[key] : cap * game.config.automation.saleRatio;
     if (floor !== null && limit !== null && floor > limit) throw new Error(`${RESOURCES[key][0]}补货下限超过出售阈值 / Restock exceeds sale limit (${key})`);

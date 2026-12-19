@@ -54,6 +54,8 @@ test('cash statements reconcile actual stock across transactions, freight, tax, 
 
 test('books keep bounded cycle history, respect pause and reset when the city changes hands', () => {
   const { game, a, b, foreign } = setup();
+  // Supply the new colony before measuring its tax income.
+  for(const key of ['water','food','goods','vegetables','clothing','meatProducts']) b.stock[key]=70;
   for (let i=0; i<50; i++) game.tick(game.state.lastTick + 10000);
   const book = game.view(player).economy.books[b.id];
   assert.equal(book.recent.length,12);

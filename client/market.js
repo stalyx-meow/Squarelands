@@ -1,3 +1,4 @@
+import { storageBuilding } from '/shared/storage.js';
 import { RESOURCES } from '/shared/config.js';
 import { alliancePrice } from '/shared/politics.js';
 import { payment, priceCents } from '/shared/money.js';
@@ -17,7 +18,7 @@ function shopQuote(state, city, key, buy) {
   const cents = priceCents(prices[key] * (buy ? economy.buyMultiplier : economy.sellMultiplier));
   // The buyer pays whole coins, rounded up once per transaction.
   const budget = cents ? Math.floor(city.stock.money) * 100 / cents : Infinity;
-  const limit = buy ? Math.min(state.shop.stock[key], city.capacity - city.stock[key], budget) : city.stock[key];
+  const limit = buy ? Math.min(state.shop.stock[key], city.rooms[key], budget) : city.stock[key];
   return { cents, max: Math.max(0, Math.floor(Math.min(limit, trade.maxAmount))) };
 }
 
@@ -136,11 +137,11 @@ export function installMarket(ui) {
         const reason = city.readyAt ? t('建设中','Under construction')
           : !buy ? t('无库存','No stock')
           : state.shop.stock[key]<1 ? t('售罄','Sold out')
-          : city.capacity-city.stock[key]<1 ? t('已满仓','Full')
+          : city.rooms[key]<1 ? t('已满仓','Full')
           : t('余额不足','Low funds');
         const off = !max || city.readyAt;
         return `<button class="outline" data-shop="${key}" data-side="${buy?'buy':'sell'}"
-            ${off ? 'disabled' : ''} title="${off?reason:verb+' '+name(key)}">
+            ${off ? 'disabled' : ''} title="${off && buy && city.rooms[key]<1 ? globalThis.SquarelandsI18n.translate(state.settings.buildings[storageBuilding(key)].name,language()) : off?reason:verb+' '+name(key)}">
             ${off ? reason : verb} <b>${price(cents)}</b></button>`;
       };
       return `<div class="trade-row">
@@ -162,7 +163,7 @@ export function installMarket(ui) {
         <div>${item(o.resource)}<small>${escape(o.seller)} · ${escape(cityBy(o.cityId)?.name)}</small></div>
         <div>${t('数量','Quantity')} <b>${number(o.amount)}${o.kind==='capacity' ? ' × '+o.cycles+t(' 期',' cycles') : ''}</b>
           <small>${t('单价','Unit price')} ${price(cents)}</small></div>
-        <div>${t('总货款','Total')} <b>${number(cost)}</b></div>
+        <div>${t('总货款','Total')} <b>${number(cost)}</b>${!own&&city.rooms[o.resource]<o.amount?`<small class="danger">${globalThis.SquarelandsI18n.translate(state.settings.buildings[storageBuilding(o.resource)].name,language())} · ${t('还缺','Short by')} ${number(o.amount-city.rooms[o.resource])}</small>`:''}</div>
         <button class="outline" data-offer="${o.id}" ${!own && city.readyAt ? 'disabled' : ''}>${own?t('撤单','Cancel'):t('购买','Buy')}</button>
       </article>`;
     }).join('');
@@ -177,6 +178,7 @@ export function installMarket(ui) {
         <span class="tag">${ct.status==='active' ? t('下期交付 ','Next dispatch ') + timeLeft(ct.nextAt) : t('已结束','Finished')}</span>
       </div>
       <p>${t('每期','Per cycle')} ${ct.amount} × ${ct.price} · ${t('已发货','Dispatched')} ${ct.delivered} · ${t('违约','Defaults')} ${ct.defaults} · ${t('剩余期数','Remaining')} ${ct.remaining}</p>
+      ${ct.lastFailure?`<p class="danger">${t('上期未发货','Last dispatch failed')} · ${escape(ct.lastFailure)}</p>`:''}
       <p>${t('托管货款','In escrow')} ${number(ct.escrow)} · ${t('剩余保证金','Collateral')} ${number(ct.collateral)}</p>
     </article>`).join('');
   }
@@ -244,7 +246,7 @@ export function installMarket(ui) {
       }
       const cost = buy ? payment(n,cents) : Math.floor(n*cents/100);
       total.innerHTML = `<strong>${buy?t('预计支付','Total cost'):t('预计获得','Proceeds')} ${number(cost)}</strong>
-        <div>${t('库存','Stock')} ${number(c.stock[key])} → ${number(c.stock[key]+(buy?n:-n))} / ${number(c.capacity)}</div>
+        <div>${t('库存','Stock')} ${number(c.stock[key])} → ${number(c.stock[key]+(buy?n:-n))} / ${number(c.capacities[key])}</div>
         <div>${t('资金','Funds')} ${number(c.stock.money)} → ${number(c.stock.money+(buy?-cost:cost))}</div>`;
       return true;
     }, p => act('shop',{cityId:city.id,resource:key,side,amount:Number(p.amount)},t('交易完成','Trade completed')));
@@ -252,8 +254,8 @@ export function installMarket(ui) {
 
   function offerDialog() {
     const city = current(), {trade, rules, prices} = getState().settings;
-    const keys = goods().filter(matches);
-    const selected = keys.find(k => city.stock[k] >= 1) || keys[0];
+    const keys = goods().filter(k=>k!=='power' && matches(k));
+    const selected = keys.find(k => city.stock[k] >= 1) || keys[0] || 'food';
     const suggest = key => Math.max(trade.minUnitPrice, Math.min(trade.maxUnitPrice, prices[key]));
     openDialog(`<form id="offer-form" data-no-i18n>
       <h2>${t('发布贸易订单','Post an offer')}</h2>
@@ -264,7 +266,7 @@ export function installMarket(ui) {
           <option value="capacity" ${tab==='capacity'?'selected':''}>${t('未来产能','Futures')}</option>
         </select></label>
         <label>${t('物资','Resource')}<select name="resource">
-          ${goods().map(k=>`<option value="${k}" ${k===selected?'selected':''}>${name(k)}</option>`).join('')}
+          ${goods().filter(k=>k!=='power').map(k=>`<option value="${k}" ${k===selected?'selected':''}>${name(k)}</option>`).join('')}
         </select></label>
         <label><span id="offer-amount"></span><input name="amount" type="number" inputmode="numeric" min="1" max="${trade.maxAmount}" value="${Math.min(20,trade.maxAmount)}" required></label>
         <label>${t('单位价格','Unit price')}<input name="price" type="number" min="${trade.minUnitPrice}" max="${trade.maxUnitPrice}" step="0.01" value="${suggest(selected)}" required></label>

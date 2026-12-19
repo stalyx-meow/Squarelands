@@ -45,7 +45,11 @@ async function checkGame(page, url) {
   await click('#map');
   await visible('#inspector .tile-coord');
   await click('#close-tile');
-  await click('#objective button');
+  await click('[data-trail-stop]');
+  await page.locator('#objective').waitFor({state:'hidden'});
+  await click('#profile');
+  await click('#restart-tutorial');
+  await click('#objective [data-trail-next]');
   await click('#cancel-found');
 
   // Set up the same player's city without assuming any particular terrain at screen center.
@@ -93,6 +97,10 @@ async function checkGame(page, url) {
       assert.ok((await panel.innerText()).trim(), `${tab} is empty at ${width}px`);
       if (tab === 'inventory') {
         await visible('[data-resource=water] .eco-eta');
+        await click('[data-eco-flows]');
+        await click('[data-flow-period=last]');
+        await click('#close-dialog');
+        await visible('[data-inventory-build=battery]');
         await click('[data-eco-book]');
         await click('[data-period=total]');
         await visible('.eco-summary');
@@ -104,6 +112,88 @@ async function checkGame(page, url) {
     await click('#nav [data-tab="world"]');
     await visible('#world-panel:not([inert]) #map');
   }
+  // Planning reuses the construction cards, but picking a tool never starts construction.
+  await visible('#open-planning');
+  await click('#open-planning');
+  const picker=page.locator('#plan-building');
+  for(const [width,category,building] of [[390,'采矿','iron'],[1440,'设施','waterworks']]){
+    await page.setViewportSize({width,height:width===390?844:900});
+    await click('#plan-building');
+    await visible('#build-tabs');
+    await click(`#build-tabs [data-category="${category}"]`);
+    const card=page.locator(`.build-catalog [data-build="${building}"]`);
+    assert.ok(await card.isEnabled());
+    assert.ok((await card.locator('.cost').innerText()).length);
+    assert.ok(await page.locator('#dialog-content').evaluate(el=>el.scrollWidth-el.clientWidth<=2));
+    await card.click();
+    await page.locator('#dialog').waitFor({state:'hidden'});
+    assert.equal(await picker.getAttribute('data-building'),building);
+    await click('#plan-building');
+    await visible(`.build-catalog [data-build="${building}"][aria-pressed=true]`);
+    await page.keyboard.press('Escape');
+    await visible('#planning-panel');
+    assert.equal(await picker.getAttribute('data-building'),building);
+  }
+  await click('#planning-panel [data-cmd=close]');
+  await page.setViewportSize({width:390,height:844});
+  // The isolated smoke server uses short construction times to exercise real freight.
+  const to = world.tiles.find(tile=>['plain','hill','plateau'].includes(tile.terrain) && Math.max(Math.abs(tile.x-site.x),Math.abs(tile.y-site.y))>=5);
+  assert.ok(to);
+  const cityId = (await result.json()).result;
+  async function waitUntilBuilt(id) {
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      const data=await (await page.request.get(`${url}/api/state`)).json();
+      if(data.cities.some(c=>c.id===id && c.readyAt==null))return;
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+    assert.fail('Construction not settled in the temporary world');
+  }
+  await waitUntilBuilt(cityId);
+  const supplyOff=await page.request.post(`${url}/api/action`,{data:{action:'autoSupply',cityId,value:false}});
+  assert.ok(supplyOff.ok());
+  const found = await page.request.post(`${url}/api/action`,{data:{action:'found',sourceCityId:cityId,name:'云港',x:to.x,y:to.y}});
+  assert.ok(found.ok(),await found.text());
+  const destination=(await found.json()).result;
+  await waitUntilBuilt(destination);
+  const off=await page.request.post(`${url}/api/action`,{data:{action:'autoSupply',cityId:destination,value:false}});
+  assert.ok(off.ok());
+  const ready=await (await page.request.get(`${url}/api/state`)).json();
+  assert.equal(ready.cities.filter(c=>!c.readyAt && c.owner===ready.user.id).length,2);
+  await page.reload();
+  await click('#nav [data-tab=cities]');
+  await click('#cities-panel [data-section=automation]');
+  await page.locator('#dispatch-policy-form [name=minLoad]').fill('55');
+  await page.locator('#dispatch-policy-form [name=maxWait]').fill('35');
+  await page.locator('#dispatch-policy-form [name=priority]').selectOption('water');
+  const saved=page.waitForResponse(r=>r.url().endsWith('/api/action')&&r.request().postDataJSON()?.action==='dispatchPolicy');
+  const refreshed=page.waitForResponse(async r=>r.url().includes('/api/state') && (await r.json()).cities.some(c=>c.dispatchPolicy?.minLoad===55));
+  await click('#dispatch-policy-form button');
+  assert.ok((await saved).ok());
+  await refreshed;
+  await click('#nav [data-tab=logistics]');
+  await visible('#logistics-panel #transfer');
+  await click('#logistics-panel #transfer');
+  await visible('#transfer-form');
+  await page.locator('#cargo-rows select').first().selectOption('wood');
+  await page.locator('#cargo-rows input').first().fill('10');
+  await click('#add-cargo');
+  await page.locator('#cargo-rows input').last().fill('10');
+  const comparison=page.waitForResponse(r=>r.url().endsWith('/api/action')&&r.request().postDataJSON()?.action==='quoteCargo'&&r.request().postDataJSON().cargo.stone);
+  await page.locator('#cargo-rows select').last().selectOption('stone');
+  const estimate=(await (await comparison).json()).result.routes.find(r=>r.selected);
+  await visible('#cargo-preview .chosen');
+  const shipment=page.waitForResponse(r=>r.url().endsWith('/api/action')&&r.request().postDataJSON()?.action==='dispatchCargo');
+  await click('#transfer-form [type=submit]');
+  const sent=(await (await shipment).json()).result;
+  assert.equal(sent.fee,estimate.fee);
+  assert.equal(sent.workers,estimate.workers);
+  assert.equal(sent.to,destination);
+  assert.deepEqual(sent.cargo,{wood:10,stone:10});
+  const after=(await (await page.request.get(`${url}/api/state`)).json());
+  const source=after.cities.find(c=>c.id===cityId);
+  assert.deepEqual(source.dispatchPolicy,{minLoad:55,maxWait:35,priority:'water'});
+  assert.equal(after.economy.books[cityId].total['-freight']-(ready.economy.books[cityId].total['-freight']||0),sent.fee*100);
   await click('#profile');
   await click('#logout');
   await authenticate();
@@ -113,12 +203,19 @@ async function checkGame(page, url) {
 
 const directory = await mkdtemp(join(tmpdir(), 'squarelands-web-'));
 const server = fork(new URL('../server/index.js', import.meta.url), {
-  env: { ...process.env, HOST: '127.0.0.1', TCP_HOST: '127.0.0.1', PORT: '0', TCP_PORT: '0', DATA_DIR: directory }
+  env: { ...process.env, HOST: '127.0.0.1', TCP_HOST: '127.0.0.1', PORT: '0', TCP_PORT: '0', DATA_DIR: directory, ROOT_PASSWORD:'temporary-web-test-password' }
 });
 let browser;
 try {
   const url = await waitForServer(server);
   browser = await chromium.launch({ channel: 'chrome' });
+  const host=await browser.newContext();
+  try {
+    const login=await host.request.post(`${url}/api/login`,{data:{username:'root',password:'temporary-web-test-password'}});
+    assert.ok(login.ok());
+    const settings=await host.request.post(`${url}/api/admin`,{data:{op:'settings',values:{'rules.foundingSeconds':1}}});
+    assert.ok(settings.ok(),await settings.text());
+  } finally {await host.close();}
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
   await checkGame(page, url);
   console.log('网页冒烟测试通过（桌面和手机尺寸）');

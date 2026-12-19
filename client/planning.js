@@ -1,10 +1,29 @@
-import { RESOURCES } from '/shared/config.js';
+import { RESOURCES, BUILDINGS } from '/shared/config.js';
+import { storageResources } from '/shared/storage.js';
 import { MAX_PLAN, planKey, railPath, previewPlan, placeLayout, cityLayout, isRemoval } from '/shared/planning.js';
 import { drawBuilding } from './atlas.js';
 
 const fmt=n=>Number(n.toFixed(2)).toLocaleString();
+const translated=(key,t)=>t(key,globalThis.SquarelandsI18n.entries[key]||key);
+export function storageLabel(type,t) {
+  if(type==='warehouse')return t('普通物资每种','Each ordinary good');
+  const names=storageResources(type).map(k=>translated(RESOURCES[k][0],t));
+  return names.join(t('、',', '))+(names.length>1?t('共用',' combined'):'');
+}
+export function storagePreview(rows,t) {
+  const list=values=>Object.entries(values).map(([k,n])=>`${k==='cold'?t('冷藏物资','Cold goods'):translated(RESOURCES[k][0],t)} ${fmt(n)}`).join(' · ');
+  return rows.map(row=>{
+    const {type,keys,before,after,delta,reserved,excess,loss}=row;
+    const lines=[`<b>${translated(BUILDINGS[type].name,t)}</b> · ${storageLabel(type,t)} ${fmt(before)} → ${fmt(after)} (${delta>0?'+':''}${fmt(delta)})`];
+    if(type==='warehouse')lines.push(keys.map(k=>translated(RESOURCES[k][0],t)).join(t('、',', ')));
+    lines.push(t('在途预留 ','Inbound ')+(list(reserved)||'0'));
+    if(Object.keys(excess).length)lines.push(t('保留超容库存 ','Excess stock retained ')+list(excess));
+    if(Object.keys(loss).length)lines.push(`<strong class="storage-warning">${t('按当前库存估算到货损耗 ','Estimated delivery loss at current stock ')}${list(loss)}</strong>`);
+    return `<span data-no-i18n>${lines.join('<br>')}</span>`;
+  }).join('<br>');
+}
 const icon='<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M4 20h16M5 16h4L21 4l-3-3L5 14zM15 4l3 3M3 2h8L3 10zM21 11v6h-6z"/></svg>';
-export function installPlanning({$,getState,current,language,escape,toast,act,map,clearSelection,openDialog,closeDialog}) {
+export function installPlanning({$,getState,current,language,escape,toast,act,map,pickBuilding,clearSelection,openDialog,closeDialog}) {
   const t=(zh,en)=>language()==='en'?en:zh;
   const text=label=>escape(globalThis.SquarelandsI18n.translate(label,language()));
   const resources=values=>Object.entries(values).map(([k,n])=>`${text(RESOURCES[k][0])} <b>${fmt(n)}</b>`).join(' · ');
@@ -59,7 +78,10 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
       <div class="plan-tools">${[['build','建造','Build'],['upgrade','升级','Upgrade'],['rail','铺轨','Rail'],['demolish','拆除','Remove'],['layout','蓝图','Plans'],['pan','移动','Pan']].map(([k,zh,en])=>`<button data-tool="${k}" aria-pressed="${tool===k}">${t(zh,en)}</button>`).join('')}</div>
       <div class="plan-body">
         ${tool==='demolish'?`<div class="plan-removal-options"><label><input type="checkbox" id="plan-remove-buildings" ${removeBuildings?'checked':''}>${t('拆建筑','Buildings')}</label><label><input type="checkbox" id="plan-remove-rails" ${removeRails?'checked':''}>${t('拆铁路','Tracks')}</label></div>`:''}
-        <div class="plan-pick" ${tool==='build'?'':'hidden'}><canvas width="56" height="56"></canvas><select aria-label="${t('建筑类型','Building type')}" id="plan-building">${Object.entries(buildings).map(([k,d])=>`<option value="${escape(k)}" ${type===k?'selected':''}>${text(d.category)} · ${text(d.name)}</option>`).join('')}</select></div>
+        ${tool==='build'?`<button type="button" id="plan-building" class="plan-pick" aria-haspopup="dialog" aria-controls="dialog">
+          <canvas width="56" height="56" aria-hidden="true"></canvas>
+          <span class="plan-selection"></span><span class="plan-change">${t('更换','Change')}</span>
+        </button>`:''}
         ${tool==='layout'?`<div class="plan-library"><p>${t('将建筑和铁路按相对城中心的位置存到本机。套用后仅补建缺少的设施，均从 1 级开始。','Store this city’s layout on this device. Apply missing buildings at level 1 and rails around the target center.')}</p>
           <form id="plan-save"><input maxlength="24" required placeholder="${t('蓝图名称','Blueprint name')}" aria-label="${t('蓝图名称','Blueprint name')}" value="${escape(current().name)}"><button class="outline">${t('保存本城','Save layout')}</button></form>
           ${layouts.length?`<div class="plan-layouts"><select id="plan-layout" aria-label="${t('本机蓝图','Local blueprints')}">${layouts.map((l,i)=>`<option value="${i}">${escape(l.name)} × ${l.pieces.length}</option>`).join('')}</select><button class="outline" data-cmd="load">${t('套用','Apply')}</button><button class="outline danger" data-cmd="delete">${t('删除','Delete')}</button></div>`:''}</div>`:''}
@@ -67,8 +89,27 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
         <div id="plan-estimate"></div>
       </div>
       <footer>${[['undo','撤销','Undo'],['redo','重做','Redo'],['clear','清空','Clear']].map(([k,zh,en])=>`<button data-cmd="${k}">${t(zh,en)}</button>`).join('')}<button id="plan-confirm" class="primary" data-cmd="confirm"></button></footer>`;
-    $('#plan-building').onchange=e=>{type=e.target.value; paintType();};
-    paintType();
+    if(tool==='build'){
+      const button=$('#plan-building');
+      const paint=()=>{
+        const d=buildings[type];
+        button.dataset.building=type;
+        button.querySelector('.plan-selection').innerHTML=`<strong>${text(d.name)}</strong><small>${text(d.category)} · ${fmt(d.time)} s</small>`;
+        const ctx=button.querySelector('canvas').getContext('2d');
+        ctx.clearRect(0,0,56,56);
+        drawBuilding(ctx,type,28,28,56);
+      };
+      paint();
+      button.onclick=()=>{
+        if(busy||gesture)return;
+        pickBuilding(current(),type,quote,next=>{
+          if(!active() || !button.isConnected || owner!==current()?.id)return;
+          type=next;
+          paint();
+          button.focus({preventScroll:true});
+        });
+      };
+    }
     if(tool==='demolish'){
       const buildings=$('#plan-remove-buildings'),rails=$('#plan-remove-rails');
       buildings.onchange=rails.onchange=e=>{
@@ -98,10 +139,6 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
       if(writeLayouts([{name,pieces},...list])){buildPanel();update();toast(t('蓝图已保存到本机','Blueprint saved on this device'));}
     };
   }
-  function paintType() {
-    const ctx=panel.querySelector('canvas').getContext('2d');
-    ctx.clearRect(0,0,56,56); drawBuilding(ctx,type,28,28,56);
-  }
   function tooMany(){toast(t(`每次最多规划 ${MAX_PLAN} 项`,`Plan up to ${MAX_PLAN} jobs at once`),true);}
   function removalText(r){
     const parts=[t(`拆除 ${r.buildings} 栋建筑 · ${r.rails} 格铁路`,`Remove ${r.buildings} buildings · ${r.rails} rail tiles`)];
@@ -109,7 +146,7 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
       parts.push(t(`实际返还（${fmt(r.rate*100)}%） `,`Salvage (${fmt(r.rate*100)}%) `)+(resources(r.refund)||'—'));
       if(Object.keys(r.overflow).length)parts.push(t('超仓损耗 ','Overflow lost ')+resources(r.overflow));
       parts.push(t(`减少 ${r.effects.workers} 个岗位 · 释放 ${r.freed} 人`,`Jobs removed ${r.effects.workers} · Crew freed ${r.freed}`));
-      if(r.effects.storage)parts.push(t(`仓储 −${fmt(r.effects.storage)}，每种上限 ${fmt(r.capacity)}。既有库存保留。`,`Storage −${fmt(r.effects.storage)}, new cap ${fmt(r.capacity)} per item. Existing stock stays.`));
+      if(r.storage.length)parts.push(storagePreview(r.storage,t));
       for(const [key,label] of [['housing',t('住房','Housing')],['comfort',t('舒适度','Comfort')],['education',t('教育','Education')]]){
         const n=-r.effects[key];if(n)parts.push(`${label} ${n>0?'+':''}${fmt(n)}`);
       }
@@ -149,7 +186,7 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
     invalid=new Set(quote.issues.map(i=>planKey(i.item)));
     const {issues,cost,input,output,effects,workers,seconds,rails,shortfall}=quote;
     const labels={workers:t('岗位','Jobs'),housing:t('住房','Housing'),comfort:t('舒适度','Comfort'),education:t('教育','Education'),storage:t('仓储','Capacity')};
-    const effectsText=Object.entries(effects).filter(([,n])=>n).map(([k,n])=>`${labels[k]} ${n>0?'+':''}${fmt(n)}`).join(' · ');
+    const effectsText=Object.entries(effects).filter(([k,n])=>k!=='storage'&&n).map(([k,n])=>`${labels[k]} ${n>0?'+':''}${fmt(n)}`).join(' · ');
     const warnings=[];
     if(state.paused)warnings.push(t('世界已暂停','World paused'));
     if(issues.length){const {item,error}=issues[0];warnings.push(`${item.x}, ${item.y} · ${t(...error)}${issues.length>1?` (+${issues.length-1})`:''}`);}
@@ -161,6 +198,7 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
     if(Object.keys(output).length)details.push(t('每周期增产 ','Output gain / cycle ')+resources(output));
     if(Object.keys(input).length)details.push(t('每周期增耗 ','Extra input / cycle ')+resources(input));
     if(effectsText)details.push(effectsText);
+    if(quote.storage?.length)details.push(storagePreview(quote.storage,t));
     if(Object.keys(input).length || Object.keys(output).length)details.push(t('按满负荷估算，已计地形加成。','At full capacity, including terrain bonuses.'));
     const summary=quote.removal?removalText(quote.removal):`<div class="plan-total">${t('合计','Total')} · ${resources(cost)||'—'}</div>${details.map(v=>`<p>${v}</p>`).join('')}`;
     const html=items.length?`${summary}${warnings.length?`<div class="plan-warning">${warnings.join('<br>')}${issues.length?` <button data-cmd="prune">${t('移除冲突项','Remove conflicts')}</button>`:''}</div>`:''}`:'';
@@ -310,5 +348,11 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
   for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{
     if(gesture?.id===e.pointerId){gesture=null;update();}
   },true);
-  return {render,active,close};
+  function startBuild(building) {
+    if(!current()||busy||!Object.hasOwn(getState().settings.buildings,building))return;
+    close();
+    type=building;
+    trigger.click();
+  }
+  return {render,active,close,startBuild,removalText};
 }

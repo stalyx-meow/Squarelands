@@ -45,7 +45,7 @@ test('periodic transfers validate ownership, update/delete rules, dispatch once 
  const rule=from.transferRules[0],due=rule.nextAt;tickFeatures(g,due-1,0);assert.equal(g.state.shipments.length,0);tickFeatures(g,due,0);assert.equal(g.state.shipments[0].amount,25);tickFeatures(g,due+1,0);assert.equal(g.state.shipments.length,1);
  // Missing many periods creates only one dispatch, no catch-up flood.
  tickFeatures(g,due+300000,0);assert.equal(g.state.shipments.length,2);
- g.state.paused=true;g.state.lastTick=Date.now();const original=rule.nextAt;g.tick(g.state.lastTick+5000);assert.equal(rule.nextAt,original+5000);
+ g.state.paused=true;g.state.lastTick=Date.now();const original=rule.nextAt;g.tick(g.state.lastTick+5000);assert.equal(rule.nextAt,original);
  const loaded=new Game(JSON.parse(JSON.stringify(g.state)));assert.equal(loaded.city(player,from.id).transferRules[0].nextAt,rule.nextAt);
  g.state.paused=false;action(g,from,'removeTransferRule',{ruleId:rule.id});assert.equal(from.transferRules.length,0);
 });

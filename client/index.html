@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="/client/planning.css">
   <link rel="stylesheet" href="/client/map-extras.css">
   <link rel="stylesheet" href="/client/economy.css">
+  <link rel="stylesheet" href="/client/storage.css">
+  <link rel="stylesheet" href="/client/bots.css">
 </head>
 <body>
   <main id="auth">
@@ -79,13 +81,14 @@
         <button id="events-button" title="城邦动态" aria-label="城邦动态"><i data-icon="bell"></i></button>
         <button id="help-button" title="玩法说明" aria-label="玩法说明"><i data-icon="book"></i></button>
         <button id="profile" aria-expanded="false" aria-controls="user-menu" aria-label="账号菜单">
-          <i data-icon="user"></i><span id="username" data-no-i18n></span><span id="connection"></span><i data-icon="down"></i>
+          <i data-icon="user"></i><span id="username" data-no-i18n></span><span id="clock-rate" data-no-i18n role="status"></span><span id="connection"></span><i data-icon="down"></i>
         </button>
         <div id="user-menu" class="paper popover" hidden>
           <strong id="player" data-no-i18n></strong>
           <button id="admin-nav" hidden><i data-icon="gear"></i>世界管理</button>
           <button class="language"><i data-icon="globe"></i><span data-language-switch data-no-i18n>English</span></button>
           <button data-fullscreen><i data-icon="expand"></i>全屏</button>
+          <button id="restart-tutorial" data-no-i18n><i data-icon="book"></i><span>新手引导</span></button>
           <button id="release-notes"><i data-icon="book"></i>更新内容</button>
           <button id="logout" class="danger"><i data-icon="exit"></i>退出登录</button>
         </div>
