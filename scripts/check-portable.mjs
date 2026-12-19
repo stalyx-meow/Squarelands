@@ -25,6 +25,8 @@ for (const role of selection === 'all' ? ['server', 'client'] : [selection]) {
   const required = [metadata.main, `electron/${role}-preload.cjs`, `electron/ui/${role}.html`, `electron/ui/${role}.js`,
     'electron/settings.cjs', 'electron/ui/desktop.css', 'electron/ui/i18n.js', 'shared/i18n.js'];
   if (role === 'server') required.push('electron/server-controller.cjs', 'electron/core-update.cjs', 'server/index.js',
+    'server/bot-growth.js', 'server/shop.js', 'server/market.js', 'server/contracts.js', 'client/market.js',
+    'client/market-quotes.js', 'client/market-contracts.js', 'client/market.css',
     'shared/storage.js', 'server/storage.js', 'server/balance.js', 'server/bots.js', 'server/clock.js',
     'client/tutorial.js', 'client/bots.js', 'client/bots.css', 'client/clock.js', 'client/storage.css',
     'shared/config.js', 'client/index.html', 'client/app.js', 'client/style.css',

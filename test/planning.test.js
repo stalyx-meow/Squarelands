@@ -72,7 +72,8 @@ test('blueprints are relative, omit private state and skip matching buildings or
   assert.deepEqual(layout,[farm(-1,0),rail(-1,0)]);
   assert.deepEqual(placeLayout(layout,c,g.state),[]);
   const target=g.city(user,g.found(user,{x:10,y:11,sourceCityId:c.id}));target.readyAt=null;
-  // Colonies receive no free iron. Import enough to lay the track.
+  // Initialize the shop as the server does before importing track material.
+  g.refreshShop();
   g.action(user,'shop',{cityId:target.id,side:'buy',resource:'iron',amount:2});
   const items=placeLayout(layout,target,g.state);
   assert.deepEqual(items,[farm(9,11),rail(9,11)]);

@@ -15,7 +15,7 @@ export function inboundAmount(game, city, resource) {
 }
 
 // Reject the whole load before any debit. Scheduled dispatch has no surrounding player transaction.
-function prepare(game, from, to, cargo, reserve, comparison) {
+function prepare(game, from, to, cargo, reserve, comparison, routeCache) {
   game.ready(from);
   game.ready(to);
   if (from.id === to.id) throw new Error('请选择另一座城市');
@@ -32,7 +32,7 @@ function prepare(game, from, to, cargo, reserve, comparison) {
   }
   ensureRoom(game, to, cargo);
   const budget = from.stock.money - (cargo.money || 0) - reserve;
-  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo, comparison);
+  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo, comparison, routeCache);
   return { quote, budget, total, keys };
 }
 
@@ -42,10 +42,17 @@ export function quoteCargo(game, user, { cityId, to, cargo }) {
   return comparison;
 }
 
-export function dispatchCargo(game, from, to, cargo, now = game.now(), reserve = 0, reason = 'transfer') {
-  const { quote, budget, total, keys } = prepare(game, from, to, cargo, reserve);
+// Contracts use this read-only preflight to size a partial load before dispatch.
+export function previewDispatch(game, from, to, cargo, reserve = 0, routeCache) {
+  const { quote, budget, total, keys } = prepare(game, from, to, cargo, reserve, null, routeCache);
   if (quote.fee > budget) throw new Error('运费不足');
-  if (quote.fuel && from.stock.fuel < quote.fuel + (cargo.fuel || 0)) throw new Error('机场燃油不足');
+  if (quote.fuel && (from.stock.fuel < quote.fuel + (cargo.fuel || 0) || to.stock.fuel < quote.fuel)) throw new Error('机场燃油不足');
+  if (quote.workers > game.transportAvailable(from)) throw new Error(`运输需要 ${quote.workers} 名可用运输工人`);
+  return {quote, total, keys};
+}
+
+export function dispatchCargo(game, from, to, cargo, now = game.now(), reserve = 0, reason = 'transfer', routeCache) {
+  const {quote, total, keys} = previewDispatch(game, from, to, cargo, reserve, routeCache);
   quote.cargo = cargo;
   const sh = game.transport(from, to, keys[0], total, from, now, quote);
   game.pay(from, cargo, reason);

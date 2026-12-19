@@ -8,11 +8,14 @@ export function installBots(ui) {
   const profiles = {peaceful:['和平型','Peaceful'],farming:['农业型','Agricultural'],mining:['矿业型','Mining'],industry:['工业型','Industrial'],commercial:['商业型','Commercial'],expansion:['扩张型','Expansionist']};
   const levels = [['休闲','Casual'],['简单','Easy'],['普通','Normal'],['困难','Hard'],['专家','Expert']];
   const goals = {
+    develop:['升级城池','Upgrade city'],territory:['解锁领地','Unlock land'],materials:['采购扩建材料','Buy construction materials'],
     found:['选址建城','Found a city'],land:['暂无可用地块','No available sites'],building:['等待建城','Waiting for construction'],expand:['建立分城','Found a colony'],
     committed:['等待已提交操作','Waiting on commitments'],reserve:['预留资金或周期预算不足','Reserve or budget reached'],monitor:['暂无可执行的计划','Monitoring supplies'],
-    crop:['调整短缺作物','Adjust crops'],shortage:['补足民生库存','Restock essentials'],surplus:['挂牌出售盈余','List surplus'],construction:['建设设施','Build facilities']
+    crop:['调整短缺作物','Adjust crops'],shortage:['补足民生库存','Restock essentials'],surplus:['挂牌出售盈余','List surplus'],construction:['建设设施','Build facilities'],
+    bid:['限价求购','Post a bid'],supply:['向求购方发货','Fill a bid'],contract:['签订供货合约','Buy future supply'],expiry:['求购到期','Bid expired']
   };
-  const actions = {buyOffer:['购入现货','Bought spot order'],shop:['商城补货','Shop purchase'],offer:['挂牌','Listed'],convertFarm:['转换农田','Converted farm'],build:['开工','Started building'],found:['建城','Founded city']};
+  const actions = {upgrade:['升级城池','Upgrade city'],unlock:['解锁地块','Unlock land'],buyOffer:['购入现货','Bought spot order'],shop:['商城补货','Shop purchase'],offer:['挂牌','Listed'],convertFarm:['转换农田','Converted farm'],build:['开工','Started building'],found:['建城','Founded city']};
+  const tradeResults = {bid:['托管货款','Reserved'],supply:['发货','Dispatched'],contract:['预付','Prepaid'],expiry:['退回余额','Refunded']};
   const goal = k => label(goals[k]) || t('等待首次决策','Awaiting decision');
   const check = (key,title,value,hint='') => `<label class="bot-check"><input type="checkbox" name="${key}" ${value?'checked':''}><span>${title}${hint?`<small>${hint}</small>`:''}</span></label>`;
   const options = (list,value) => Object.entries(list).map(([key,title])=>`<option value="${key}" ${String(value)===key?'selected':''}>${label(title)}</option>`).join('');
@@ -35,7 +38,9 @@ export function installBots(ui) {
     return `<details class="bot-log"><summary>${t('最近决策','Recent decisions')} · ${items.length}</summary>${items.map(item=>{
       const resource = item.resource && (language()==='en'?item.resource:RESOURCES[item.resource]?.[0]);
       const building = item.type && (language()==='en'?item.type:getState().settings.buildings[item.type]?.name);
-      const info = [cityLabel(item),label(actions[item.action]),escape(building || resource || ''),item.amount?`× ${number(item.amount)}`:'',item.cost?`−${number(item.cost)}`:''].filter(Boolean).join(' ');
+      const info = [cityLabel(item),label(tradeResults[item.reason] || actions[item.action]),escape(building || resource || ''),
+        item.amount?`× ${number(item.amount)}`:'',item.cycles?`× ${item.cycles} ${t('期','cycles')}`:'',
+        item.cost?`−${number(item.cost)}`:'',item.income?`+${number(item.income)}`:''].filter(Boolean).join(' ');
       return `<div><small>${new Date(item.at).toLocaleString()} · ${goal(item.reason)}</small>${item.error?escape(item.error):info}</div>`;
     }).join('')}</details>`;
   }
@@ -54,7 +59,7 @@ export function installBots(ui) {
       <div class="form-grid"><label>${t('发展偏好','Focus')}<select name="profile">${options(profiles,f?.profile||'peaceful')}</select></label>
         <label>${t('难度','Difficulty')}<select name="difficulty">${options(Object.fromEntries(levels.map((l,i)=>[i+1,l])),f?.difficulty??3)}</select></label>
         <label>${t('城池上限','City limit')}<input name="maxCities" type="number" min="${f?.review.cities||1}" max="${max}" required value="${Math.min(f?.maxCities||1,max)}"></label></div>
-      ${check('trade',t('允许现货交易和商城采购','Allow spot trading and shop purchases'),f?.trade??true)}
+      ${check('trade',t('允许贸易','Allow trade'),f?.trade??true,t('比较到岸价，参与现货和限时求购，根据履约信用采购长期产能。','Compare delivered costs, trade spot goods, place timed bids and buy future supply based on delivery history.'))}
       ${check('expand',t('允许建立分城','Allow colonies'),f?.expand)}
       <small>${t('难度影响选址、库存预测和比价范围，不提供经济加成。','Difficulty affects site selection, forecasting and price comparisons. No economic bonuses.')}</small>
       ${history(f)}<button class="primary full" type="submit">${t('保存','Save')}</button></form>`);
@@ -66,7 +71,7 @@ export function installBots(ui) {
       <div class="notice">${t(`将永久移除 ${r.cities} 座城、全部建筑和库存，释放 ${r.plots} 格领地并移除 ${r.rails} 段铁路。已结交易记录保留。`,`Permanently remove ${r.cities} cities, all buildings and stock. Release ${r.plots} plots and remove ${r.rails} rail tiles. Settled trades remain in history.`)}</div>
       <p>${t('在途','Transit')} ${r.shipments} · ${t('挂单','Listings')} ${r.offers} · ${t('合约','Contracts')} ${r.contracts} · ${t('托管资金','Escrow')} ${number(r.escrow)} · ${t('联盟','Alliances')} ${r.alliances}</p>
       ${r.obligations.map(key=>`<small>${label(reasons[key])}</small>`).join('')}
-      ${r.offers?`<button type="button" class="outline" id="bot-cancel">${t('撤回全部在售挂单','Cancel all open listings')}</button>`:''}
+      ${r.offers?`<button type="button" class="outline" id="bot-cancel">${t('撤回全部挂单','Cancel all open listings')}</button>`:''}
       ${r.clear?`<label>${t('输入完整势力名确认','Type the full name to confirm')}<input name="confirm" required autocomplete="off" placeholder="${escape(f.username)}"></label>
       <button type="submit" class="outline danger full">${t('永久移除','Permanently remove')}</button>`:''}</form>`);
     if (r.offers) $('#bot-cancel').onclick = ()=>submit('botCancelOffers',{id:f.id});
@@ -78,8 +83,8 @@ export function installBots(ui) {
     openDialog(`<form id="bot-form" data-no-i18n><h2>${escape(c.name)} · ${t('城市托管','Stewardship')}</h2>
       <small>${t('仅执行勾选的操作。托管不会升级、拆除、扩张或出售城市。已发布的订单和在途交易继续结算。','Only checked actions are allowed. No upgrades, demolition, expansion or city sales. Existing orders and shipments remain active.')}</small>
       ${check('care',t('民生维护','Basic facilities'),task?.care,t('可用空地新建发电、供水、农田或住房。','Build power, water, farms or housing on empty plots.'))}
-      ${check('buy',t('短缺采购','Restock essentials'),task?.buy,t('比较包含运费和关税的现货总价与商城价格。','Compare delivered spot prices, including tolls, with the shop.'))}
-      ${check('sell',t('盈余出售','List surplus'),task?.sell,t('只挂牌本城生产的盈余物资。','Only list surplus from local production.'))}
+      ${check('buy',t('短缺采购','Restock essentials'),task?.buy,t('比较现货到岸价与商城价格。不会代发求购或签订长期合约。','Compare delivered spot prices with the shop. No bids or long-term contracts.'))}
+      ${check('sell',t('盈余出售','Sell surplus'),task?.sell,t('挂牌或向求购方供应本城生产的盈余物资。运费和关税计入预算。','List surplus local output or supply bids. Freight and tariffs count toward the budget.'))}
       ${check('production',t('生产调整','Adjust production'),task?.production,t('在粮食与蔬菜之间转换农田。','Switch farms between grain and vegetables.'))}
       <div class="form-grid"><label>${t('最低资金储备','Minimum reserve')}<input required type="number" name="reserve" min="0" max="100000000" value="${task?.reserve??500}"></label>
       <label>${t('每周期支出上限','Cycle budget')}<input required type="number" name="limit" min="0" max="100000000" value="${task?.limit??150}"></label></div>

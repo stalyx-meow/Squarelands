@@ -1,3 +1,5 @@
+import { installContracts } from './market-contracts.js';
+import { installQuotes } from './market-quotes.js';
 import { storageBuilding } from '/shared/storage.js';
 import { RESOURCES } from '/shared/config.js';
 import { alliancePrice } from '/shared/politics.js';
@@ -9,16 +11,18 @@ const groups = [
   ['原料', 'Raw goods', ['ironOre','copperOre','goldOre','silverOre','rareOre','coal','oil']]
 ];
 const tabs = [
-  ['shop','官方商城','Shop'], ['spot','现货市场','Spot market'],
-  ['capacity','未来产能','Futures'], ['contracts','我的合约','Contracts']
+  ['shop','商城','Shop'], ['spot','现货','Spot'], ['bid','求购','Bids'],
+  ['capacity','未来产能','Futures'], ['contracts','我的合约','Contracts'], ['trades','成交记录','History']
 ];
 
+const emergency = (shop,key) => (key==='water'||key==='food') && !shop.stock[key];
+
 function shopQuote(state, city, key, buy) {
-  const { prices, economy, trade } = state.settings;
-  const cents = priceCents(prices[key] * (buy ? economy.buyMultiplier : economy.sellMultiplier));
-  // The buyer pays whole coins, rounded up once per transaction.
+  const { trade } = state.settings;
+  const cents = (buy?state.shop.buyCents:state.shop.sellCents)[key];
   const budget = cents ? Math.floor(city.stock.money) * 100 / cents : Infinity;
-  const limit = buy ? Math.min(state.shop.stock[key], city.rooms[key], budget) : city.stock[key];
+  const available = emergency(state.shop,key) ? trade.maxAmount : state.shop.stock[key];
+  const limit = buy ? Math.min(available, city.rooms[key], budget) : city.stock[key];
   return { cents, max: Math.max(0, Math.floor(Math.min(limit, trade.maxAmount))) };
 }
 
@@ -29,6 +33,9 @@ export function installMarket(ui) {
     const label = RESOURCES[k][0];
     return t(label, globalThis.SquarelandsI18n.entries[label] || label);
   };
+  const money = n => (n||0).toLocaleString(t('zh-CN','en'),{maximumFractionDigits:2});
+  const translate = text => escape(globalThis.SquarelandsI18n.translate(text,language()));
+  const item = key => `<strong class="trade-item">${resourceIcon(key)}${name(key)}</strong>`;
   const price = cents => (cents / 100).toFixed(2).replace(/\.00$/, '');
   const timeLeft = stamp => {
     const seconds = Math.max(0, Math.ceil((stamp - now()) / 1000));
@@ -40,6 +47,9 @@ export function installMarket(ui) {
     return [...new Set([...order,...Object.keys(prices)])].filter(k => Object.hasOwn(prices,k));
   };
   let tab = 'shop', group = -1, mine = false, owner = null, updateDialog = null, previous = null;
+
+  const marketUI = {...ui,t,money,item,name,translate,timeLeft,empty,bindForm};
+  const agreements = installContracts(marketUI), quotes = installQuotes(marketUI);
 
   function render() {
     const panel = $('#market-panel'), city = current(), state = getState();
@@ -59,29 +69,31 @@ export function installMarket(ui) {
     }
 
     const {rules,economy} = state.settings;
-    const shop = tab === 'shop', futures = tab === 'capacity', contracts = tab === 'contracts';
+    const shop = tab==='shop', futures = tab==='capacity', bids = tab==='bid';
     const summary = shop
-      ? t('即时交付 · 补货倒计时','Instant delivery · Restock in') + ' ' + timeLeft(state.shop.refreshAt)
-      : contracts ? t('按签约时间从新到旧','Most recent first')
-      : futures ? t(`每期 ${rules.cycleSeconds} 秒，卖方承担运费并缴纳 ${economy.collateralRate*100}% 保证金。`,
+      ? t('价格随库存浮动 · 距补货','Stock-based prices · Restock in') + ' ' + timeLeft(state.shop.refreshAt)
+      : tab==='contracts' ? t('按签约时间从新到旧','Most recent agreements first')
+      : tab==='trades' ? t('现货与求购成交，按时间倒序','Spot and bid fills, newest first')
+      : futures ? t(`每期 ${rules.cycleSeconds} 秒，卖方付运费并缴纳 ${economy.collateralRate*100}% 保证金。`,
                     `Every ${rules.cycleSeconds}s. Seller pays freight and posts ${economy.collateralRate*100}% collateral.`)
-      : t('卖方预存货物，买方承担运费、关税和运输人力。','Goods held in escrow. Buyer covers freight, tariffs and crew.');
+      : bids ? t('买方预付货款，供货方承担运输。可分批供货。','Buyer prepays. Suppliers cover transport and can fill in batches.')
+      : t('卖方托管现货，买方承担运输。可分批购买。','Seller reserves goods. Buyers cover transport and can buy in batches.');
     const html = `<div class="trade" data-no-i18n>
       <div class="trade-top">
         <div class="tabs" id="market-tabs">${tabs.map(([key,zh,en]) =>
           `<button data-market-tab="${key}" class="${tab===key?'active':''}" aria-pressed="${tab===key}">${t(zh,en)}</button>`).join('')}</div>
-        <button class="primary" id="publish-offer" ${city.readyAt?'disabled':''}>＋ ${t('发布订单','Post offer')}</button>
+        <button class="primary" id="publish-offer" ${city.readyAt||state.paused?'disabled':''}>＋ ${bids?t('发布求购','Post bid'):t('发布订单','Post offer')}</button>
       </div>
       <div class="trade-info">
-        <strong>${escape(city.name)} · ${t('资金','Funds')} ${number(city.stock.money)}</strong>
+        <strong>${escape(city.name)} · ${t('资金','Funds')} ${money(city.stock.money)}</strong>
         <span>${city.readyAt ? t('城池建设中，建成后可交易','Trading opens after construction') : summary}</span>
       </div>
-      ${contracts ? '' : `<div class="trade-filter">
+      ${tab==='contracts' ? '' : `<div class="trade-filter">
         ${[[t('全部','All')],...groups].map(([zh,en],i) =>
           `<button data-group="${i-1}" aria-pressed="${group===i-1}">${t(zh,en||zh)}</button>`).join('')}
-        ${shop ? '' : `<button data-mine aria-pressed="${mine}">${t('我的挂单','My listings')}</button>`}
+        ${shop || tab==='trades' ? '' : `<button data-mine aria-pressed="${mine}">${t('我的挂单','My listings')}</button>`}
       </div>`}
-      <div id="market-body">${shop ? shopList(city) : contracts ? contractList() : offerList(city)}</div>
+      <div id="market-body">${shop ? shopList(city) : tab==='contracts' ? agreements.list() : tab==='trades' ? tradeList() : offerList(city)}</div>
     </div>`;
 
     // Skip identical markup and restore keyboard focus across real stock updates.
@@ -89,7 +101,9 @@ export function installMarket(ui) {
     const buttons = node => [...node.querySelectorAll('button')];
     const index = focus ? buttons(panel).indexOf(focus) : -1;
     if (previous !== html || !panel.querySelector('.trade')) {
+      const expanded = new Map([...panel.querySelectorAll('details[open]')].map(d=>[d.dataset.contractHistory,d.scrollTop]));
       panel.innerHTML = html;
+      if (tab==='contracts') agreements.bindHistory(panel,expanded);
       previous = html;
       const next = buttons(panel)[index];
       if (next && next.outerHTML === focus?.outerHTML) next.focus({preventScroll:true});
@@ -116,27 +130,33 @@ export function installMarket(ui) {
       render();
     } else if (button.id === 'publish-offer') offerDialog();
     else if (data.shop) shopDialog(data.shop, data.side);
+    else if (data.compare) quotes.open(data.compare);
+    else if (data.renew) agreements.renew(data.contract,data.renew);
     else if (data.offer) {
       const offer = getState().offers.find(o => o.id === data.offer);
-      if (offer) orderDialog(offer);
+      if (!offer) return;
+      if (offer.owner===owner || offer.kind==='capacity') orderDialog(offer);
+      else quotes.open(offer.resource,offer);
     }
   }
 
   const matches = k => group === -1 || groups[group][2].includes(k);
-  const item = key => `<strong class="trade-item">${resourceIcon(key)}${name(key)}</strong>`;
+  const compare = key => `<button class="trade-compare" data-compare="${key}">
+    <svg aria-hidden="true" viewBox="0 0 18 16" width="17" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 1v14h16M4 10l4-5 3 3 5-6"/></svg>
+    ${t('比价与行情','Compare')}</button>`;
 
   function shopList(city) {
     const state = getState();
     return `<div class="trade-row trade-head">
       <span>${t('物资','Resource')}</span><span>${t('商城库存','Shop stock')}</span><span>${t('持有','Owned')}</span>
-      <span>${t('买入单价','Buy price')}</span><span>${t('卖出单价','Sell price')}</span>
+      <span>${t('买入单价','Buy price')}</span><span>${t('卖出单价','Sell price')}</span><span>${t('市场','Market')}</span>
     </div>` + goods().filter(matches).map(key => {
       const action = buy => {
         const { cents, max } = shopQuote(state, city, key, buy);
         const verb = buy ? t('买入','Buy') : t('卖出','Sell');
         const reason = city.readyAt ? t('建设中','Under construction')
           : !buy ? t('无库存','No stock')
-          : state.shop.stock[key]<1 ? t('售罄','Sold out')
+          : state.shop.stock[key]<1 && !emergency(state.shop,key) ? t('售罄','Sold out')
           : city.rooms[key]<1 ? t('已满仓','Full')
           : t('余额不足','Low funds');
         const off = !max || city.readyAt;
@@ -146,50 +166,75 @@ export function installMarket(ui) {
       };
       return `<div class="trade-row">
         ${item(key)}
-        <span><small>${t('库存','Shop')}</small>${number(state.shop.stock[key])}</span>
+        <span><small>${t('库存','Shop')}</small>${emergency(state.shop,key)?`<span class="tag">${t('应急','Reserve')}</span>`:`${number(state.shop.stock[key])} <em>/ ${number(state.shop.target[key])}</em>`}</span>
         <span><small>${t('持有','Own')}</small>${number(city.stock[key])}</span>
-        ${action(true)}${action(false)}
+        ${action(true)}${action(false)}${compare(key)}
       </div>`;
     }).join('');
   }
 
+  function credit(ownerId) {
+    const record = getState().tradeCredit?.[ownerId];
+    if (!record) return t('暂无履约记录','No track record');
+    return t(`全额 ${record.full} · 部分 ${record.partial} · 违约 ${record.defaults}`,
+      `Full ${record.full} · Partial ${record.partial} · Default ${record.defaults}`);
+  }
+
   function offerList(city) {
-    const state = getState();
+    const state = getState(), bid = tab==='bid', future = tab==='capacity';
     const offers = state.offers.filter(o => o.kind===tab && matches(o.resource) && (!mine || o.owner===owner));
     if (!offers.length) return empty(t('暂无符合条件的订单。','No matching offers.'));
     return offers.map(o => {
-      const own = o.owner===owner, cents = alliancePrice(state,o,owner), cost = payment(o.amount,cents) * o.cycles;
+      const own = o.owner===owner, cents = bid ? o.priceCents : alliancePrice(state,o,owner);
+      const cost = bid ? o.escrow : payment(o.amount,cents) * o.cycles;
+      const origin = cityBy(o.cityId);
+      const held = bid ? t('托管货款','Escrow') : own && !future ? t('剩余货值','Value') : t('总货款','Total');
       return `<article class="trade-offer">
-        <div>${item(o.resource)}<small>${escape(o.seller)} · ${escape(cityBy(o.cityId)?.name)}</small></div>
-        <div>${t('数量','Quantity')} <b>${number(o.amount)}${o.kind==='capacity' ? ' × '+o.cycles+t(' 期',' cycles') : ''}</b>
-          <small>${t('单价','Unit price')} ${price(cents)}</small></div>
-        <div>${t('总货款','Total')} <b>${number(cost)}</b>${!own&&city.rooms[o.resource]<o.amount?`<small class="danger">${globalThis.SquarelandsI18n.translate(state.settings.buildings[storageBuilding(o.resource)].name,language())} · ${t('还缺','Short by')} ${number(o.amount-city.rooms[o.resource])}</small>`:''}</div>
-        <button class="outline" data-offer="${o.id}" ${!own && city.readyAt ? 'disabled' : ''}>${own?t('撤单','Cancel'):t('购买','Buy')}</button>
+        <div>${item(o.resource)}<small>${escape(origin?.ownerName??o.seller)} · ${escape(origin?.name)}</small>
+          ${future?`<small>${credit(o.owner)}</small>`:''}
+          ${o.expiresAt?`<small>${t('到期','Expires in')} ${timeLeft(o.expiresAt)}</small>`:''}</div>
+        <div>${future?t('每期','Per cycle'):t('剩余','Open')} <b>${number(o.amount)}${future?' × '+o.cycles+t(' 期',' cycles'):' / '+number(o.originalAmount??o.amount)}</b>
+          <small>${bid?t('求购单价','Bid price'):t('单价','Unit price')} ${price(cents)}</small></div>
+        <div>${held} <b>${money(cost)}</b>
+          ${future?`<small>${o.allowPartial?t('允许部分履约','Partial allowed'):t('须全额履约','Full delivery only')}</small>`:''}
+          ${own && future?`<small>${t('保证金','Collateral')} ${money(o.collateral)}</small>`:''}
+          ${!own && !bid && city.rooms[o.resource]<o.amount?`<small class="danger">${translate(state.settings.buildings[storageBuilding(o.resource)].name)} · ${t('可接收','Room')} ${number(city.rooms[o.resource])}</small>`:''}
+        </div>
+        <div class="trade-offer-actions">
+          ${!bid && !future && !own?compare(o.resource):''}
+          <button class="outline" data-offer="${escape(o.id)}" ${!own && city.readyAt ? 'disabled' : ''}>${own?t('撤单','Cancel'):bid?t('供货','Supply'):t('购买','Buy')}</button>
+        </div>
       </article>`;
     }).join('');
   }
 
-  function contractList() {
-    const contracts = getState().contracts;
-    if (!contracts.length) return empty(t('还没有产能合约。在未来产能市场购买或发布订单。','Buy or post a futures offer to start a contract.'));
-    return [...contracts].reverse().map(ct => `<article class="shipment">
-      <div class="row-between">${item(ct.resource)}
-        <span>${escape(cityBy(ct.seller)?.name ?? ct.sellerName)} → ${escape(cityBy(ct.buyer)?.name ?? ct.buyerName)}</span>
-        <span class="tag">${ct.status==='active' ? t('下期交付 ','Next dispatch ') + timeLeft(ct.nextAt) : t('已结束','Finished')}</span>
-      </div>
-      <p>${t('每期','Per cycle')} ${ct.amount} × ${ct.price} · ${t('已发货','Dispatched')} ${ct.delivered} · ${t('违约','Defaults')} ${ct.defaults} · ${t('剩余期数','Remaining')} ${ct.remaining}</p>
-      ${ct.lastFailure?`<p class="danger">${t('上期未发货','Last dispatch failed')} · ${escape(ct.lastFailure)}</p>`:''}
-      <p>${t('托管货款','In escrow')} ${number(ct.escrow)} · ${t('剩余保证金','Collateral')} ${number(ct.collateral)}</p>
-    </article>`).join('');
+  function tradeList() {
+    const fills = getState().trades.filter(row=>matches(row.resource));
+    if (!fills.length) return empty(t('暂无符合条件的成交记录。','No matching trades.'));
+    return fills.map(row=>{
+      const from = cityBy(row.seller), to = cityBy(row.buyer), bid = row.kind==='bid';
+      const total = row.goods + (bid?-1:1)*(row.freight+row.tariff);
+      const date = new Date(row.at).toLocaleString(t('zh-CN','en'),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      return `<article class="trade-fill">
+        <div>${item(row.resource)}<small>${bid?t('求购','Bid'):t('现货','Spot')} × ${number(row.amount)}</small></div>
+        <div><b>${escape(from?.name??row.sellerName??'—')} → ${escape(to?.name??row.buyerName??'—')}</b><small>${date}</small></div>
+        <div>${t('货款','Goods')} ${money(row.goods)}
+          <small>${t('运费','Freight')} ${money(row.freight)} · ${t('关税','Tariff')} ${money(row.tariff)}</small></div>
+        <div>${bid?t('供货方净得','Seller net'):t('买方支出','Buyer paid')} <b>${money(total)}</b></div>
+      </article>`;
+    }).join('');
   }
 
   function bindForm(id, update, submit) {
     const form = $(id), button = form.querySelector('[type=submit]');
     let busy = false;
     const check = () => {
-      if (!form.isConnected || !form.closest('dialog')?.open) { updateDialog = null; return; }
+      if (!form.isConnected || !form.closest('dialog')?.open) {
+        if (updateDialog===check) updateDialog = null;
+        return;
+      }
       const valid = update(form);
-      button.disabled = busy || !valid;
+      button.disabled = busy || !valid || getState().paused;
     };
     form.oninput = check;
     form.onsubmit = async e => {
@@ -204,6 +249,7 @@ export function installMarket(ui) {
     };
     updateDialog = check;
     check();
+    return check;
   }
 
   function shopDialog(key, side) {
@@ -213,6 +259,7 @@ export function installMarket(ui) {
     openDialog(`<form id="shop-form" data-no-i18n>
       <h2>${verb} ${name(key)}</h2>
       <p>${escape(city.name)} · ${t('单价','Unit price')} ${price(initial.cents)} · ${t('即时交付','Instant delivery')}</p>
+      ${buy&&emergency(getState().shop,key)?`<p class="tag">${t('商城售罄，使用应急供应。','Shop sold out. Emergency supply available.')}</p>`:''}
       <label>${t('交易数量','Quantity')}
         <input name="amount" type="number" inputmode="numeric" min="1" step="1" value="${Math.min(20,initial.max)}" required>
       </label>
@@ -247,97 +294,135 @@ export function installMarket(ui) {
       const cost = buy ? payment(n,cents) : Math.floor(n*cents/100);
       total.innerHTML = `<strong>${buy?t('预计支付','Total cost'):t('预计获得','Proceeds')} ${number(cost)}</strong>
         <div>${t('库存','Stock')} ${number(c.stock[key])} → ${number(c.stock[key]+(buy?n:-n))} / ${number(c.capacities[key])}</div>
-        <div>${t('资金','Funds')} ${number(c.stock.money)} → ${number(c.stock.money+(buy?-cost:cost))}</div>`;
+        <div>${t('资金','Funds')} ${money(c.stock.money)} → ${money(c.stock.money+(buy?-cost:cost))}</div>`;
       return true;
-    }, p => act('shop',{cityId:city.id,resource:key,side,amount:Number(p.amount)},t('交易完成','Trade completed')));
+    }, p => act('shop',{cityId:city.id,resource:key,side,amount:Number(p.amount),expectedCents:initial.cents},t('交易完成','Trade completed')));
   }
 
   function offerDialog() {
     const city = current(), {trade, rules, prices} = getState().settings;
-    const keys = goods().filter(k=>k!=='power' && matches(k));
-    const selected = keys.find(k => city.stock[k] >= 1) || keys[0] || 'food';
+    const categoryIndex = Math.max(0,group);
+    const keys = i => groups[i][2].filter(k=>k!=='power' && Object.hasOwn(prices,k));
+    const selected = keys(categoryIndex).find(k=>city.stock[k]>=1) || keys(categoryIndex)[0];
     const suggest = key => Math.max(trade.minUnitPrice, Math.min(trade.maxUnitPrice, prices[key]));
+    const kind = ['capacity','bid'].includes(tab)?tab:'spot';
     openDialog(`<form id="offer-form" data-no-i18n>
       <h2>${t('发布贸易订单','Post an offer')}</h2>
-      <p>${t('发货城','Dispatch city')} · ${escape(city.name)}</p>
+      <div class="trade-kind" role="group" aria-label="${t('订单类型','Order type')}">
+        ${[['spot',t('出售现货','Sell stock')],['bid',t('发布求购','Buy order')],['capacity',t('未来产能','Futures')]].map(([k,label])=>
+          `<button type="button" data-trade-kind="${k}" aria-pressed="${kind===k}">${label}</button>`).join('')}
+      </div>
+      <input type="hidden" name="kind" value="${kind}">
+      <input type="hidden" name="resource" value="${selected}">
+      <div class="row-between trade-picker-head">
+        <div class="trade-filter">${groups.map(([zh,en],i)=>`<button type="button" data-goods-group="${i}">${t(zh,en)}</button>`).join('')}</div>
+        <strong id="order-city"></strong>
+      </div>
+      <div class="trade-picker" role="group" aria-label="${t('物资','Resource')}"></div>
       <div class="form-grid">
-        <label>${t('订单类型','Offer type')}<select name="kind">
-          <option value="spot">${t('现货','Spot')}</option>
-          <option value="capacity" ${tab==='capacity'?'selected':''}>${t('未来产能','Futures')}</option>
-        </select></label>
-        <label>${t('物资','Resource')}<select name="resource">
-          ${goods().filter(k=>k!=='power').map(k=>`<option value="${k}" ${k===selected?'selected':''}>${name(k)}</option>`).join('')}
-        </select></label>
         <label><span id="offer-amount"></span><input name="amount" type="number" inputmode="numeric" min="1" max="${trade.maxAmount}" value="${Math.min(20,trade.maxAmount)}" required></label>
-        <label>${t('单位价格','Unit price')}<input name="price" type="number" min="${trade.minUnitPrice}" max="${trade.maxUnitPrice}" step="0.01" value="${suggest(selected)}" required></label>
-        <label id="cycles-label" class="wide">${t(`供货期数（每期 ${rules.cycleSeconds} 秒）`,`Cycles (${rules.cycleSeconds}s each)`)}
-          <input name="cycles" type="number" min="1" max="${trade.maxCycles}" value="${Math.min(5,trade.maxCycles)}" required>
-        </label>
+        <label><span id="unit-label"></span><input name="price" type="number" inputmode="decimal" min="${trade.minUnitPrice}" max="${trade.maxUnitPrice}" step="0.01" value="${suggest(selected)}" required></label>
+        <div class="wide" id="cycles-label">
+          <label>${t(`供货期数（每期 ${rules.cycleSeconds} 秒）`,`Cycles (${rules.cycleSeconds}s each)`)}
+            <input name="cycles" type="number" min="1" max="${trade.maxCycles}" value="${Math.min(5,trade.maxCycles)}" required>
+          </label>
+          <label class="trade-partial"><input type="checkbox" name="allowPartial">
+          ${t('允许部分履约，缺额按比例退款并赔付。','Allow partial deliveries with proportional refunds and penalties.')}</label>
+        </div>
       </div>
       <div class="form-note" id="offer-summary" aria-live="polite"></div>
       <button class="primary full" type="submit">${t('发布订单','Post offer')}</button>
     </form>`);
     const form = $('#offer-form'), fields = form.elements;
-    fields.resource.onchange = () => {
-      fields.price.value = suggest(fields.resource.value);
+    function picker(i) {
+      for (const b of form.querySelectorAll('[data-goods-group]')) b.setAttribute('aria-pressed',String(+b.dataset.goodsGroup===i));
+      form.querySelector('.trade-picker').innerHTML = keys(i).map(k=>
+        `<button type="button" data-goods="${k}" aria-pressed="${k===fields.resource.value}">${resourceIcon(k)}<span>${name(k)}<small></small></span></button>`).join('');
+    }
+    picker(categoryIndex);
+    form.onclick = event=>{
+      const b = event.target.closest('button[type=button]');
+      if (!b) return;
+      if (b.dataset.tradeKind) {
+        fields.kind.value = b.dataset.tradeKind;
+        for (const button of form.querySelectorAll('[data-trade-kind]')) button.setAttribute('aria-pressed',String(button===b));
+      } else if (b.dataset.goodsGroup) {
+        picker(Number(b.dataset.goodsGroup));
+      } else if (b.dataset.goods) {
+        fields.resource.value = b.dataset.goods;
+        fields.price.value = suggest(fields.resource.value);
+        for (const button of form.querySelectorAll('[data-goods]')) button.setAttribute('aria-pressed',String(button===b));
+      }
       updateDialog();
     };
     bindForm('#offer-form', () => {
-      const c = current(), future = fields.kind.value==='capacity', key = fields.resource.value;
+      const c = current(), future = fields.kind.value==='capacity', bid = fields.kind.value==='bid', key = fields.resource.value;
       const total = $('#offer-summary');
-      $('#cycles-label').hidden = fields.cycles.disabled = !future;
-      $('#offer-amount').textContent = future ? t('每期数量','Units per cycle') : t('数量','Quantity');
+      $('#cycles-label').hidden = fields.cycles.disabled = fields.allowPartial.disabled = !future;
+      $('#order-city').textContent = (bid?t('收货城','Receive in'):t('发货城','Ship from'))+' · '+c.name;
+      $('#offer-amount').textContent = name(key)+' · '+(future?t('每期数量','Per cycle'):t('数量','Quantity'));
+      $('#unit-label').textContent = bid?t('求购单价上限','Bid price per unit'):t('出售单价','Ask price per unit');
+      for (const b of form.querySelectorAll('[data-goods]')) {
+        const resource = b.dataset.goods;
+        b.querySelector('small').textContent = bid?t('可收 ','Room ')+number(c.rooms[resource]):t('持有 ','Own ')+number(c.stock[resource]);
+      }
       if (c.id !== city.id || !form.checkValidity()) {
         total.textContent = t('请检查价格和数量。','Check price and quantity.');
         return false;
       }
       const n = fields.amount.valueAsNumber, cents = priceCents(fields.price.valueAsNumber);
-      const value = payment(n,cents) * (future ? fields.cycles.valueAsNumber : 1);
+      const value = bid ? n*cents/100 : payment(n,cents) * (future ? fields.cycles.valueAsNumber : 1);
       const collateral = Math.ceil(value * getState().settings.economy.collateralRate);
-      total.innerHTML = `<strong>${t('总货款','Total')} ${number(value)}</strong><br>` +
+      const available = bid?c.stock.money>=value:future?c.stock.money>=collateral:c.stock[key]>=n;
+      total.innerHTML = `<strong>${name(key)} · ${bid?t('托管货款','Escrow'):t('总货款','Order value')} ${money(value)}</strong><br>` +
         (future
-          ? t(`冻结保证金 ${number(collateral)}，每期由你负责发货并支付运费。`,
-              `Reserve ${number(collateral)} as collateral. You ship and pay freight each cycle.`)
-          : t(`冻结 ${number(n)} 单位。当前持有 ${number(c.stock[key])}，买方负责运输。`,
-              `Reserve ${number(n)} of ${number(c.stock[key])} in stock. Buyer handles freight.`));
-      return true;
+          ? t(`冻结保证金 ${money(collateral)}，每期由你负责发货并支付运费。`,
+              `Reserve ${money(collateral)} as collateral. You ship and pay freight each cycle.`)
+          : bid ? t(`供货方承担运输。当前可接收 ${number(c.rooms[key])}，发货时复核仓储。撤单退还余额。`,
+              `Supplier covers transport. Room for ${number(c.rooms[key])}, checked at dispatch. Cancel to reclaim the balance.`)
+          : t(`托管 ${number(n)} 单位。当前持有 ${number(c.stock[key])}，买方负责运输。`,
+              `Reserve ${number(n)} of ${number(c.stock[key])} in stock. Buyer handles freight.`)) +
+        (available?'':`<div class="danger">${bid||future?t('资金不足','Insufficient funds'):t('库存不足','Not enough stock')}</div>`);
+      return available;
     }, async p => {
-      const ok = await act('offer',{cityId:city.id,...p,amount:Number(p.amount),price:Number(p.price),cycles:Number(p.cycles||1)},t('订单已发布','Offer posted'));
+      const ok = await act('offer',{cityId:city.id,...p,amount:Number(p.amount),price:Number(p.price),cycles:Number(p.cycles||1),
+        allowPartial:p.allowPartial==='on'},t('订单已发布','Offer posted'));
       if (ok) { tab = p.kind; group = -1; mine = true; render(); }
       return ok;
     });
   }
 
   function orderDialog(o) {
-    const city = current(), own = o.owner===owner, spot = o.kind==='spot';
-    const cents = alliancePrice(getState(),o,owner), perCycle = payment(o.amount,cents);
-    const cost = perCycle * o.cycles;
-    const heading = own ? t('撤销订单','Cancel offer') : spot ? t('购买现货','Buy goods') : t('购买未来产能','Buy futures');
+    const city = current(), own = o.owner===owner, future = o.kind==='capacity';
+    const cents = alliancePrice(getState(),o,owner), cost = payment(o.amount,cents)*o.cycles;
+    const heading = own ? t('撤销订单','Cancel offer') : t('购买未来产能','Buy futures');
     const origin = escape(cityBy(o.cityId)?.name);
-    const terms = own
-      ? spot ? t('托管的物资将退回发货城，超出容量的部分会损耗。','Reserved goods return to the origin city. Excess is lost.')
-        : t(`退回保证金 ${number(o.collateral)}。`,`Refund ${number(o.collateral)} in collateral.`)
-      : spot ? t('买方支付运费和关税，并提供运输工人。','Buyer pays freight and tariffs and provides workers.')
-        : t('卖家承担运输，每期无法交付时退还当期货款并按合约赔付。','Seller handles freight. Missed deliveries are refunded with the agreed penalty.');
+    const refund = o.kind==='spot'
+      ? t(`退回剩余 ${number(o.amount)} 单位托管物资。`,`Return ${number(o.amount)} remaining units to the seller.`)
+      : o.kind==='bid'
+        ? t(`退回托管余额 ${money(o.escrow)}。`,`Return ${money(o.escrow)} in unused funds.`)
+        : t(`退回保证金 ${money(o.collateral)}。`,`Refund ${money(o.collateral)} in collateral.`);
+    const terms = o.allowPartial
+      ? t('允许部分履约。卖方负责运输，未发货部分按比例退款并赔付。','Partial deliveries allowed. Seller covers freight. Refunds and penalties apply to the shortfall.')
+      : t('须全额履约。卖方负责运输，未交付时退还当期货款并按约赔付。','Full deliveries required. Seller covers freight. Missed deliveries are refunded with a penalty.');
     openDialog(`<form id="market-order" data-no-i18n>
       <h2>${heading}</h2>
       <p>${origin}${own?'':' → '+escape(city.name)}</p>
-      <p>${name(o.resource)} × ${number(o.amount)}${spot?'':' × '+o.cycles+t(' 期',' cycles')} · ${t('单价','Unit price')} ${price(cents)}</p>
+      <p>${name(o.resource)} × ${number(o.amount)}${future?' × '+o.cycles+t(' 期',' cycles'):''} · ${t('单价','Unit price')} ${price(cents)}</p>
       <div class="form-note">
-        ${own?'':`<strong>${t('预付货款','Prepayment')} ${number(cost)}</strong><br>`}
-        ${terms} ${own?'':t('到货时超出仓储的部分会损耗。','Excess stock is lost on arrival.')}
+        ${own?refund:`<strong>${t('预付货款','Prepayment')} ${money(cost)}</strong><br>${terms}<br>${t('供应方信用','Supplier history')} · ${credit(o.owner)}`}
       </div>
       <p class="danger" role="alert"></p>
       <button id="${own?'cancel-offer':'buy-offer'}" class="primary full" type="submit">${own?t('确认撤单','Confirm cancellation'):t('确认购买','Confirm purchase')}</button>
     </form>`);
     bindForm('#market-order', form => {
       const state = getState(), listing = state.offers.find(v=>v.id===o.id);
-      const valid = listing && current().id===city.id && alliancePrice(state,listing,owner)===cents;
+      const valid = listing && current().id===city.id && listing.amount===o.amount && alliancePrice(state,listing,owner)===cents;
       form.querySelector('[role=alert]').textContent = valid ? '' : t('订单或价格已变化，请重新选择。','Offer or price changed. Please review again.');
       return valid;
     }, () => own
-      ? act('cancelOffer',{cityId:o.cityId,offerId:o.id},t('挂单已撤回','Offer canceled'))
-      : act('buyOffer',{cityId:city.id,offerId:o.id},spot?t('货物已发车','Goods dispatched'):t('合约已生效','Contract started')));
+      ? act('cancelOffer',{cityId:o.cityId,offerId:o.id,expectedRemaining:o.amount},t('挂单已撤回','Offer canceled'))
+      : act('buyOffer',{cityId:city.id,offerId:o.id,expectedCents:cents,expectedTotal:cost},t('合约已生效','Contract started')));
   }
 
   return {render};

@@ -1,3 +1,4 @@
+import { checkMarket } from './market-smoke.mjs';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
@@ -218,6 +219,15 @@ try {
   } finally {await host.close();}
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
   await checkGame(page, url);
+  await page.close();
+  const settings=await browser.newContext();
+  try {
+    const login=await settings.request.post(url+'/api/login',{data:{username:'root',password:'temporary-web-test-password'}});
+    assert.ok(login.ok());
+    const update=await settings.request.post(url+'/api/admin',{data:{op:'settings',values:{'rules.cycleSeconds':4}}});
+    assert.ok(update.ok());
+  } finally { await settings.close(); }
+  await checkMarket(browser,url);
   console.log('网页冒烟测试通过（桌面和手机尺寸）');
 } finally {
   await browser?.close();

@@ -10,23 +10,28 @@ import { RESOURCES } from '../shared/config.js';
 import { makeWorld, expandWorld } from './world.js';
 import { migrateState, restoreState } from './state.js';
 import { configured } from './settings.js';
-import { payment, priceCents, orderPayment } from '../shared/money.js';
+import { marketAction, quoteMarket } from './market.js';
+import { priceHistory, restock, shopView, tradeShop } from './shop.js';
+import { contractView, renewContract, settleContracts } from './contracts.js';
 import { featureAction, requestSupply, tickFeatures, territoryCapacity, supplyLimit, saleLimit } from './features.js';
 import {buildingDefinition} from '../shared/building-stats.js';
 import {territoryAction} from './territory.js';
 import {politicsAction} from './politics.js';
 import {railAction,fastRoutes} from './infrastructure.js';
-import {allianceOf,alliancePrice} from '../shared/politics.js';
+import {allianceOf} from '../shared/politics.js';
 import { findRoute } from './routing.js';
 import { closePeriods, economyView, recordDelivery, recordFunds, recordStock, templateAction } from './economy.js';
 import { expansionAction } from './expansion.js';
-import { settleCargo, cargoToll, dispatchCargo, quoteCargo } from './cargo.js';
+import { settleCargo, cargoToll, quoteCargo } from './cargo.js';
 const id = () => randomUUID();
 const fail = message => { throw new Error(message); };
 const round = n => Math.round(n * 100) / 100;
 export function createState(seed,settings) { return { schemaVersion:2,world: makeWorld(seed,settings?.rules), cities: [], claims: {}, offers: [], contracts: [], shipments: [], events: [], shop: { refreshAt: 0, stock: {} }, paused: false, lastTick: Date.now() }; }
 export class Game {
-  constructor(state = createState()) { this.state = migrateState(state); initClock(this.state); this.state.settings=configured(state.settings); migrateStorage(this.state); }
+  constructor(state = createState()) { this.state = migrateState(state); initClock(this.state); this.state.settings=configured(state.settings); migrateStorage(this.state);
+    this.state.tradeCredit ??= {};
+    this.state.marketVersion = 1;
+  }
   now() { return simulationTime(this); }
   get config(){return this.state.settings;}
   buildingCost(type,level=1){return Object.fromEntries(Object.entries(this.config.buildings[type].cost).map(([k,v])=>[k,Math.ceil(v*this.config.economy.buildingCostMultiplier**(level-1))]));}
@@ -135,9 +140,19 @@ export class Game {
     this.log(`${c.name}：拆除${this.config.buildings[b.type].name}，返还比例 ${round(rate*100)}%`,user.id);
   }
   route(from,to){return findRoute(this,from,to);}
-  transportQuote(from,to,resource,amount,budget=Infinity,workerBudget=Infinity,cargo=null,comparison=null){
+  transportQuote(from,to,resource,amount,budget=Infinity,workerBudget=Infinity,cargo=null,comparison=null,routeCache=null){
     if(from.owner!==to.owner&&(allianceOf(this.state,from.owner)?.external[to.owner]?.embargo||allianceOf(this.state,to.owner)?.external[from.owner]?.embargo))fail('联盟政策禁止与该玩家运输或贸易');
-    const diagnostics={rail:[],air:[]},options=fastRoutes(this,from,to,diagnostics);try{const r=this.route(from,to);options.push({...r,mode:'road',seconds:this.config.economy.freightBaseSeconds+r.distance*this.config.economy.freightSeconds,feeMultiplier:1});}catch{if(!options.length)fail('运输路线被禁运封锁');}
+    const diagnostics={rail:[],air:[]},options=fastRoutes(this,from,to,diagnostics);
+    // A cache belongs to one preview or settlement pass. Reevaluate workers,
+    // fuel and fast routes for each load, even between the same two cities.
+    const key = from.id + '>' + to.id;
+    let route = routeCache?.get(key);
+    if (route===undefined) {
+      try { route = this.route(from,to); } catch { route = null; }
+      routeCache?.set(key,route);
+    }
+    if (route) options.push({...route,mode:'road',seconds:this.config.economy.freightBaseSeconds+route.distance*this.config.economy.freightSeconds,feeMultiplier:1});
+    if (!options.length) fail('运输路线被禁运封锁');
     for(const r of options){const fast=r.mode!=='road',t=this.config.transport;r.unitsPerWorker=this.config.economy.unitsPerWorker*(fast?t[`${r.mode}LoadMultiplier`]:1);r.workers=Math.max(1,Math.ceil(amount/r.unitsPerWorker));
       r.fee=Math.ceil(r.distance*this.config.economy.freightDistance*r.feeMultiplier+amount*this.config.economy.freightAmount*(fast?t.fastCargoFeeMultiplier:1)+(fast?t[`${r.mode}BaseFee`]:0))+Object.values(r.tolls).reduce((n,rate)=>n+(cargo?cargoToll(this,cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100)),0);
     }
@@ -188,9 +203,8 @@ export class Game {
           if((cost.money||0)>c.stock.money)fail('资金不足，官方市场不能购买资金');
           const needed=Object.entries(cost).filter(([k,v])=>k!=='money'&&v>c.stock[k]).map(([k,v])=>[k,Math.ceil(v-c.stock[k])]);
           ensureRoom(this,c,Object.fromEntries(needed));
-          let total=0;for(const [k,n]of needed){if(!Object.hasOwn(this.config.prices,k)||this.state.shop.stock[k]<n)fail('官方市场库存或城市仓储不足');total+=payment(n,priceCents(this.config.prices[k]*this.config.economy.buyMultiplier));}
-          if(c.stock.money<total+(cost.money||0))fail('资金不足');this.pay(c,{money:total},'shop');
-          for(const [k,n]of needed){this.credit(c,k,n,'shop');this.state.shop.stock[k]-=n;}
+          for(const [resource,amount] of needed) tradeShop(this,c,{resource,amount,side:'buy'});
+          if(c.stock.money<(cost.money||0))fail('资金不足');
           return this.coreAction(user,action,p);
         }catch(marketError){restoreState(this.state,snapshot);throw marketError;}
       }
@@ -198,6 +212,8 @@ export class Game {
     }
   }
   coreAction(user, action, p = {}) {
+    if(action==='quoteMarket')return quoteMarket(this,user,p);
+    if(action==='priceHistory')return priceHistory(this,p);
     if(action==='quoteCargo')return quoteCargo(this,user,p);
     if(this.state.paused && !['message','botSettings','botPause','botEdit','botAdd','botSteward'].includes(action)) fail('世界已暂停，请等待管理员恢复');
     if (typeof action === 'string' && action.startsWith('bot')) return botAction(this,user,action,p);
@@ -211,34 +227,23 @@ export class Game {
     if(action==='abandonCity') return abandonCity(this,user,p);
     const c=this.city(user,p.cityId); this.ready(c);
     if(action==='policy') { if(!Number.isFinite(p.tariff)||p.tariff<0||p.tariff>this.config.trade.maxTariff)fail('税率超出服务器允许范围'); const policy={embargo:!!p.embargo,tariff:Math.round(p.tariff)};if(p.playerId){if(typeof p.playerId!=='string'||!p.policyPlayer)fail('目标玩家不存在');c.policy.players??={};if(p.remove)delete c.policy.players[p.playerId];else c.policy.players[p.playerId]=policy;}else Object.assign(c.policy,policy);return; }
-    if(action==='shop') { this.amount(p.amount); if(typeof p.resource!=='string'||!Object.hasOwn(this.config.prices,p.resource))fail('未知物资'); if(!['buy','sell'].includes(p.side))fail('无效交易方向'); const price=this.config.prices[p.resource]*(p.side==='buy'?this.config.economy.buyMultiplier:this.config.economy.sellMultiplier); if(p.side==='buy'){if(this.state.shop.stock[p.resource]<p.amount)fail('商城本周期库存不足'); ensureRoom(this,c,{[p.resource]:p.amount}); this.pay(c,{money:payment(p.amount,priceCents(price))},'shop'); this.credit(c,p.resource,p.amount,'shop'); this.state.shop.stock[p.resource]-=p.amount;}else{this.pay(c,{[p.resource]:p.amount},'shop');this.credit(c,'money',Math.floor(p.amount*priceCents(price)/100),'shop');this.state.shop.stock[p.resource]+=p.amount;} return; }
-    if(['transfer','offer'].includes(action)&&p.resource==='power')fail('电力不能货运或挂单');
+    if(action==='shop')return tradeShop(this,c,p);
+    if(action==='renewContract')return renewContract(this,user,p);
+    if(['offer','cancelOffer','buyOffer'].includes(action))return marketAction(this,user,c,action,p);
+    if(action==='transfer'&&p.resource==='power')fail('电力不能货运或挂单');
     if(action==='transfer') { this.amount(p.amount); if(p.resource!=='money'&&(typeof p.resource!=='string'||!Object.hasOwn(this.config.prices,p.resource)))fail('未知物资'); const to=this.city(user,p.to); this.pay(c,{[p.resource]:p.amount},'transfer');const shipment=this.transport(c,to,p.resource,p.amount,c);return shipment; }
-    if(action==='offer') { this.amount(p.amount); if(typeof p.resource!=='string'||!Object.hasOwn(this.config.prices,p.resource))fail('未知物资'); if(!Number.isFinite(p.price)||p.price<this.config.trade.minUnitPrice||p.price>this.config.trade.maxUnitPrice)fail('单价超出服务器允许范围'); if(!['spot','capacity'].includes(p.kind))fail('未知订单类型'); if(this.state.offers.filter(o=>o.owner===user.id&&o.status==='open').length>=this.config.trade.maxOffers)fail('在售挂单数量已达上限');
-      const cycles=p.kind==='capacity'?Number(p.cycles):1; if(!Number.isInteger(cycles)||cycles<1||cycles>this.config.trade.maxCycles)fail('合约期数超出服务器允许范围');
-      const cents=priceCents(p.price),price=cents/100,perCycle=payment(p.amount,cents),collateral=p.kind==='capacity'?Math.ceil(perCycle*cycles*this.config.economy.collateralRate):0; this.pay(c,p.kind==='spot'?{[p.resource]:p.amount}:{money:collateral},'escrow');
-      this.state.offers.push({id:id(),owner:user.id,seller:user.username,cityId:c.id,resource:p.resource,amount:p.amount,price,priceCents:cents,paymentPerCycle:perCycle,penaltyPerCycle:Math.ceil(perCycle*this.config.economy.collateralRate),kind:p.kind,cycles,collateral,status:'open',createdAt:this.now()});return; }
-    if(action==='cancelOffer') { const o=this.state.offers.find(o=>o.id===p.offerId&&o.cityId===c.id&&o.status==='open');if(!o)fail('挂单不可撤销'); this.credit(c,o.kind==='spot'?o.resource:'money',o.kind==='spot'?o.amount:o.collateral,'escrow');o.status='cancelled';return; }
-    if(action==='buyOffer') {
-      const o=this.state.offers.find(o=>o.id===p.offerId&&o.status==='open');if(!o)fail('挂单已被成交或撤回');if(o.owner===user.id)fail('不能购买自己的挂单');if(o.resource==='power')fail('电力不能货运或挂单');if(allianceOf(this.state,o.owner)?.external[user.id]?.embargo||allianceOf(this.state,user.id)?.external[o.owner]?.embargo)fail('联盟政策禁止与该玩家运输或贸易'); const from=this.state.cities.find(c=>c.id===o.cityId);this.ready(from);
-      if(o.kind==='capacity'&&this.state.contracts.filter(ct=>ct.status==='active'&&(ct.sellerOwner===user.id||ct.buyerOwner===user.id)).length>=this.config.trade.maxContracts)fail('活跃产能合约数量已达上限');if(o.kind==='capacity'&&this.state.contracts.filter(ct=>ct.status==='active'&&(ct.sellerOwner===from.owner||ct.buyerOwner===from.owner)).length>=this.config.trade.maxContracts)fail('卖家活跃合约已达上限');const effectiveCents=alliancePrice(this.state,o,user.id),effectivePayment=payment(o.amount,effectiveCents),total=effectivePayment*o.cycles;
-      if(o.kind==='spot') { // Roll back all game state on action errors in the HTTP layer.
-        this.pay(c,{money:total},'trade'); const shipment=this.transport(from,c,o.resource,o.amount,c); this.credit(from,'money',total,'trade'); o.shipmentId=shipment.id;
-      } else { this.pay(c,{money:total},'escrow'); this.state.contracts.push({id:id(),offerId:o.id,seller:from.id,buyer:c.id,resource:o.resource,amount:o.amount,price:effectiveCents/100,priceCents:effectiveCents,paymentPerCycle:effectivePayment,penaltyPerCycle:Math.ceil(effectivePayment*(o.penaltyPerCycle??Math.ceil(orderPayment(o)*this.config.economy.collateralRate))/orderPayment(o)),sellerOwner:from.owner,buyerOwner:c.owner,remaining:o.cycles,totalCycles:o.cycles,escrow:total,collateral:o.collateral,nextAt:this.now()+this.config.rules.cycleSeconds*1000,status:'active',delivered:0,defaults:0}); }
-      o.status='sold';this.log(`${user.username} 与 ${o.seller} 达成${o.kind==='spot'?'现货':'产能'}交易`); return;
-    }
     fail('未知操作');
   }
   tick(wallTime=Date.now(), flush=true) {
     advanceClock(this,wallTime,flush);
   }
   refreshShop(now=this.now()) {
-    this.state.shop={refreshAt:now+this.config.rules.shopSeconds*1000,stock:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,this.config.rules.shopStock]))};
+    restock(this,now,true);
   }
   simulate(now,elapsed) {
     const s=this.state,dt=elapsed/this.config.rules.cycleSeconds;
     const openingStocks=new Map(s.cities.map(c=>[c.id,{...c.stock}]));
-    if(now>=s.shop.refreshAt)this.refreshShop(now);
+    if(now>=s.shop.refreshAt)restock(this,now);
     // Resolve simultaneous tick completions by their actual completion time.
     for(const c of s.cities.filter(c=>c.upgradeAt&&now>=c.upgradeAt).sort((a,b)=>a.upgradeAt-b.upgradeAt)){
       c.level++;c.upgradeAt=null;this.log(`${c.name} 升至 ${c.level} 级，领地容量增加，请手动解锁地块`,c.owner);
@@ -292,22 +297,7 @@ export class Game {
       settleCargo(this,sh);
       recordDelivery(this,s.cities.find(c=>c.id===sh.to));
     }
-    for(const ct of s.contracts)if(ct.status==='active'&&now>=ct.nextAt){const from=s.cities.find(c=>c.id===ct.seller),to=s.cities.find(c=>c.id===ct.buyer),payment=Math.min(ct.escrow,orderPayment(ct));let delivered=false;
-      if (from && to) {
-        // Use the same preflight as merged loads. Selling fuel must leave both airports their fuel.
-        try {
-          const shipment = dispatchCargo(this,from,to,{[ct.resource]:ct.amount},now,0,'trade');
-          shipment.contractId = ct.id;
-          delivered = true;
-        } catch (error) { ct.lastFailure = error.message; }
-        if (delivered) {
-          delete ct.lastFailure;
-          this.credit(from,'money',payment,'trade');
-        }
-      }
-      ct.escrow=round(ct.escrow-payment);ct.remaining--;if(delivered){ct.delivered++;}else{ct.defaults++;const penalty=Math.min(ct.collateral,ct.penaltyPerCycle??round(orderPayment(ct)*this.config.economy.collateralRate));ct.collateral=round(ct.collateral-penalty);if(to)this.credit(to,'money',payment+penalty,'escrow');this.log('产能合约违约：退回本期货款并赔付保证金',from?.owner);}
-      ct.nextAt+=this.config.rules.cycleSeconds*1000;if(!ct.remaining){ct.status='completed';if(from)this.credit(from,'money',ct.collateral,'escrow');ct.collateral=0;}
-    }
+    settleContracts(this,now);
     tickFeatures(this,now,dt);
     tickBots(this,now);
     closePeriods(this,elapsed);
@@ -318,9 +308,10 @@ export class Game {
     this.state.offers=this.state.offers.filter((o,i,a)=>o.status==='open'||i>=a.length-this.config.trade.history);
   }
   view(user,worldToken) {
-    return { version:VERSION,bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:this.state.shop,
+    return { version:VERSION,bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:shopView(this),
+      trades:(this.state.trades||[]).filter(t=>t.sellerOwner===user.id||t.buyerOwner===user.id),tradeCredit:this.state.tradeCredit,
       cities:this.state.cities.map(c=>c.owner===user.id||user.role==='root'?{...c,territoryCapacity:territoryCapacity(c),territoryUsed:Object.values(this.state.claims).filter(v=>v===c.id).length,capacity:this.capacity(c),...storageView(this,c),workers:this.workers(c),workerDemand:this.demand(c),operatingDemand:this.operatingDemand(c),constructionBusy:this.constructionBusy(c),constructionAvailable:this.constructionAvailable(c),availableWorkers:Math.max(0,this.available(c)),transportAvailable:this.transportAvailable(c),supplyLimits:Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(this,c,k)])),saleLimits:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,saleLimit(this,c,k)]))}:{id:c.id,owner:c.owner,ownerName:c.ownerName,name:c.name,x:c.x,y:c.y,level:c.level,population:c.population,policy:c.policy,salePrice:c.salePrice,readyAt:c.readyAt,buildings:c.buildings.map(({id,type,x,y,level,readyAt})=>({id,type,x,y,level,readyAt}))}),
-      offers:this.state.offers.filter(o=>o.status==='open'),contracts:this.state.contracts.filter(ct=>user.role==='root'||ct.sellerOwner===user.id||ct.buyerOwner===user.id),
+      offers:this.state.offers.filter(o=>o.status==='open'),contracts:contractView(this,user),
       shipments:this.state.shipments.filter(sh=>sh.owner===user.id||this.state.cities.some(c=>(c.id===sh.to||c.id===sh.from)&&c.owner===user.id)),events:this.state.events.filter(e=>!e.owner||e.owner===user.id||user.role==='root').slice(0,40) };
   }
 }

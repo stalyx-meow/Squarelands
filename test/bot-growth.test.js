@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game, createState } from '../server/game.js';
+import { tickBots } from '../server/bots.js';
+
+const root={id:'root',username:'root',role:'root'};
+function setup() {
+  const g=new Game(createState(123));
+  g.action(root,'botSettings',{enabled:true,stewardship:true});
+  const id=g.action(root,'botAdd',{name:'河港',difficulty:3,profile:'commercial',maxCities:1,trade:true,expand:false});
+  const f=g.state.bots.factions[id];
+  for (const tile of g.state.world.tiles) tile.terrain='plain';
+  g.tile(8,6).terrain='river';
+  const c=g.city(f,g.found(f,{x:8,y:8}));
+  c.readyAt=null;
+  c.buildings=['wind','waterworks','farm'].map((type,i)=>({type,x:7+i,y:7,level:1,id:'b'+i}));
+  f.nextAt=g.now();
+  f.plans[c.id]={limit:900,reserve:250,periodAt:g.now(),spent:0,tradeAt:g.now()+900000};
+  c.autoSupply=false;
+  return {g,c,f};
+}
+test('independent AI pays city upgrade costs and waits for completion across save/load',()=>{
+  const {g,c,f}=setup();
+  const before={...c.stock};
+  tickBots(g);
+  assert.equal(f.history[0].action,'upgrade');
+  assert.equal(c.level,1);
+  assert.ok(c.upgradeAt);
+  for (const [k,n] of Object.entries(g.cityCost(1))) assert.equal(c.stock[k],before[k]-n);
+  const h=new Game(structuredClone(g.state));
+  h.tick(h.state.lastTick+31000);
+  assert.equal(h.city(f,c.id).level,2);
+  assert.equal(h.state.cities.length,1);
+  assert.equal(h.state.bots.factions[f.id].history.filter(e=>e.action==='upgrade').length,1);
+});
+test('AI unlocks adjacent land with real materials and develops past level two',()=>{
+  const {g,c,f}=setup();
+  c.level=2;
+  c.buildings.push(...[['wind',7,8],['lumber',9,8],['quarry',7,9],['farm',8,9],['wind',9,9]].map(([type,x,y])=>({type,x,y,level:1,id:type+x+y})));
+  Object.assign(c.stock,{money:5000,wood:500,stone:500,iron:60});
+  const start=g.now();
+  tickBots(g,start);
+  assert.equal(f.history[0].action,'unlock');
+  assert.equal(c.stock.money,5000-g.config.territory.unlockMoney);
+  assert.equal(Object.values(g.state.claims).filter(v=>v===c.id).length,10);
+  f.plans[c.id].buildAt=f.plans[c.id].tradeAt=start+900000;
+  for (let i=1;i<=6;i++) tickBots(g,start+i*31000);
+  assert.ok(c.upgradeAt);
+  g.tick(g.state.lastTick+62000);
+  assert.equal(c.level,3);
+});
+test('no automatic upgrade from stewardship, disabled trading, low cash or an active pause',()=>{
+  const {g,c,f}=setup();
+  const at=g.now();
+  c.stock.money=500;
+  tickBots(g,at);
+  assert.ok(!c.upgradeAt);
+  c.stock.money=2200;
+  c.stock.iron=0;
+  f.trade=false;
+  tickBots(g,at+31000);
+  assert.ok(!c.upgradeAt);
+  assert.ok(!f.history.some(e=>e.action==='shop'));
+  f.paused=true;
+  c.stock.iron=55;
+  tickBots(g,at+62000);
+  assert.ok(!c.upgradeAt);
+  const owner={id:'player',role:'player',username:'Player'};
+  c.owner=owner.id;
+  g.action(owner,'botSteward',{op:'save',cityId:c.id,care:true,buy:true,sell:true,production:true,reserve:0,limit:5000});
+  tickBots(g,at+93000);
+  assert.ok(!c.upgradeAt);
+  assert.equal(Object.keys(g.state.claims).length,9);
+});

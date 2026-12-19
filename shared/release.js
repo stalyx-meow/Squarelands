@@ -1,19 +1,17 @@
-export const VERSION = '2.1.0';
+export const VERSION = '2.2.0';
 export const RELEASE_NOTES = {
   zh: [
-    '新城从零电量开始。先建风电和水厂，发电可直接使用，想留住余电请建储能电站。',
-    '原油与燃油分罐，粮食与主食分仓，生鲜共用冷库。仓储页能查看库存变化、在途预留和扩容入口。',
-    '税收随就业、舒适度和民生供给变化。分城只带走建城投入中的资金和材料。',
-    '自动调拨可设最低装载量、最长等待和优先物资。合单前可比较路线、工人、耗时和费用。',
-    '服主可暂停世界或设置 0.5× 到 4× 流速。人机势力和城市托管默认关闭，托管需要逐城授权。',
-    '账号菜单可以重新打开五步新手引导。'
+    '自由贸易开放。在贸易页发布求购单，或分批购买现货。撤单会退回剩余托管款或货物。',
+    '点「比价与行情」，输入数量即可比较到岸价和耗时，查看一小时、一天或一周的价格走势。',
+    '商城价格随库存浮动，分批补货。粮食与水售罄后仍有应急供应。',
+    '产能合约可约定部分履约。查看逐期发货、退款、赔付和供应方信用，双方同意后即可续约。',
+    '独立人机可限时求购、供货和签约，也会升级城池、解锁地块。城市托管继续遵守逐城预算与授权。'
   ],
   en: [
-    'Cities start without stored power. Use wind generation directly and build batteries to keep surplus power.',
-    'Crude oil and fuel use separate tanks. Grain and staple foods have dedicated storage. Fresh goods share cold storage. Inspect flows and inbound reservations in Inventory.',
-    'Taxes track jobs, comfort and supply. Colonies draw their initial funds and materials from the founding payment.',
-    'Compare routes, crews, time and costs. Set a minimum load, a wait limit and a priority resource for automatic freight.',
-    'Hosts can pause or select 0.5× to 4× speed. AI factions and stewardship start disabled. Delegation requires permission for each city.',
-    'Restart the five-step tutorial from the account menu.'
+    'Post buy orders or fill spot listings in batches. Cancelling returns the remaining funds or goods.',
+    'Use Compare to rank offers by landed cost or delivery time and see hourly, daily and weekly price trends.',
+    'Shop prices follow inventory. Stock recovers gradually, with emergency grain and water when sold out.',
+    'Futures can allow partial deliveries. Review payments, refunds, penalties and supplier history. Renew by mutual agreement.',
+    'Independent AI factions can post timed bids, supply orders sign contracts, upgrade cities and unlock land. City stewards follow your budget and permissions.'
   ]
 };

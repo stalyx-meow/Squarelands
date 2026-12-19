@@ -1,8 +1,10 @@
+import { growthPlan } from './bot-growth.js';
 import { randomUUID } from 'node:crypto';
 import { blockers, closurePreview } from '../shared/abandon.js';
 import { payment, priceCents } from '../shared/money.js';
 import { alliancePrice } from '../shared/politics.js';
 import { inboundAmount } from './cargo.js';
+import { quoteMarket, shopCents } from './market.js';
 
 // These players exist only in the simulation. No password, session or elevated role.
 const MAX_FACTIONS = 8;
@@ -32,7 +34,8 @@ function review(game, f) {
     cities:cities.length, plots:plots.length, rails:plots.filter(k => s.rails[k]).length,
     offers:offers.length, contracts:contracts.length, alliances:alliances.length, obligations,
     shipments:s.shipments.filter(t => t.status === 'transit' && [t.from,t.to,t.payer].some(id => ids.has(id))).length,
-    escrow:contracts.reduce((sum,c) => sum + (ids.has(c.seller) ? c.collateral : c.escrow),0) + offers.reduce((sum,o) => sum + o.collateral,0),
+    escrow:contracts.reduce((sum,c) => sum + (ids.has(c.seller) ? c.collateral : c.escrow),0) +
+      offers.reduce((sum,o) => sum + (o.kind==='bid' ? o.escrow : o.collateral ?? 0),0),
     clear:!alliances.length && !obligations.length && !offers.length && !contracts.length
   };
 }
@@ -218,67 +221,152 @@ function conversion(game,c) {
   }
 }
 
-function purchase(game,c,task,budget,difficulty,now) {
-  const {prices,trade,economy,rules} = game.config, state = game.state;
+// The buyer and supplier use the same public, delivered quote as the market UI.
+// Limit the number of route searches per decision, even on large worlds.
+function tradeQuote(game,c,offer,amount) {
+  const request = {cityId:c.id,resource:offer.resource,offerId:offer.id,amount};
+  try {
+    const [quote] = quoteMarket(game,{id:c.owner},request);
+    if (!quote || quote.error) return;
+    return {quote,params:{offerId:offer.id,amount,expectedTotal:quote.total,
+      expectedCents:quote.priceCents,expectedRemaining:offer.amount}};
+  } catch { return; } // No dispatchable route or warehouse room.
+}
+
+// Only independent factions may commit to future deliveries. Favor suppliers
+// with a public track record; cap exposure to an unknown supplier at three cycles.
+function contractPlan(game,c,offer,need,budget) {
+  const {state,config} = game, {resource,amount,cycles,owner} = offer;
+  if (need.cycles<2 || cycles<2 || amount*cycles>need.target || amount>Math.ceil(need.rate)) return;
+  const {full=0,partial=0,defaults=0} = state.tradeCredit?.[owner] || {};
+  if (full < 2*defaults+partial || (!full && cycles>3)) return;
+  const cents = alliancePrice(state,offer,c.owner), cost = payment(amount,cents)*cycles;
+  if (cost>budget) return;
+  const seller = state.cities.find(v => v.id===offer.cityId);
+  if (!seller || seller.readyAt) return;
+  // The supplier pays freight. The first shipment must still arrive before
+  // our projected stockout, including the wait for the first contract period.
+  try {
+    const quote = game.transportQuote(seller,c,resource,amount);
+    if (quote.seconds>(need.cycles-1)*config.rules.cycleSeconds) return;
+  } catch { return; }
+  const risk = (defaults+partial*.5+1)/(full+partial+defaults+5);
+  return {action:'buyOffer',params:{offerId:offer.id,expectedCents:cents,expectedTotal:cost},cost,resource,amount,
+    cycles,goal:'contract',score:cost/(amount*cycles)*(1+risk)};
+}
+
+function bidPlan(game,c,task,need,budget,cents,now) {
+  const {trade,rules} = game.config, {resource,cycles,target} = need;
+  // Leave at least one cycle for emergency restocking if no supplier responds.
+  const wait = Math.min(90000, Math.floor((cycles-1)*rules.cycleSeconds*1000));
+  if (wait<30000 || now<task.bidAt?.[resource]) return;
+  if (game.state.offers.filter(o=>o.owner===c.owner && o.status==='open').length>=trade.maxOffers) return;
+  const limit = Math.min(Math.floor(trade.maxUnitPrice*100),Math.floor(cents*.9));
+  if (limit<1 || limit/100<trade.minUnitPrice) return;
+  const amount = Math.min(target,Math.floor(budget*100/limit));
+  if (amount<1) return;
+  return {action:'offer',params:{kind:'bid',resource,amount,price:limit/100},
+    cost:amount*limit/100,goal:'bid',expiresAt:now+wait};
+}
+
+function purchase(game,c,task,budget,f,now) {
+  const {prices,trade,rules} = game.config, state = game.state, difficulty = f?.difficulty ?? 3;
+  const active = state.contracts.filter(ct => ct.status==='active' && ct.buyer===c.id);
   const needs = basic.map(resource => {
     const rate = demand(game,c,resource), have = c.stock[resource]+inboundAmount(game,c,resource);
-    return {resource,rate,have,cycles:rate>0?have/rate:Infinity};
+    const contracts = active.filter(ct=>ct.resource===resource);
+    // Include outstanding periods in the forecast, but keep two cycles of
+    // supplies on hand for dispatch delays. Shipped cargo is counted above.
+    const horizon = difficulty+5;
+    const ordered = contracts.reduce((n,ct)=>n+Math.min(ct.remaining,horizon)*ct.amount,0);
+    const forecast = have+Math.min(ordered,(horizon-2)*rate);
+    const target = Math.floor(Math.min(Math.ceil(horizon*rate-forecast),game.room(c,resource),trade.maxAmount));
+    const cycles = rate>0 ? (have<2*rate?have:forecast)/rate : Infinity;
+    return {resource,rate,target,cycles,contract:contracts.length>0};
   }).sort((a,b) => a.cycles-b.cycles);
-  let compared = 0;
-  for (const {resource:k,rate,have,cycles} of needs) {
-    if (cycles >= difficulty+1 || now < task.sold?.[k] || !Object.hasOwn(prices,k)) continue;
-    const target = Math.ceil((difficulty+5)*rate - have);
-    const room = Math.floor(game.room(c,k));
-    if (room<1 || state.offers.some(o => o.cityId===c.id && o.status==='open' && o.resource===k)) continue;
-    const cents = priceCents(prices[k]*economy.buyMultiplier);
+  let searches = difficulty+1;
+  for (const need of needs) {
+    const {resource:k,cycles,target} = need;
+    if (target<1 || cycles>=difficulty+1 || now<task.sold?.[k] || !Object.hasOwn(prices,k)) continue;
+    if (state.offers.some(o => o.cityId===c.id && o.status==='open' && o.resource===k)) continue;
+    const cents = shopCents(game,k,'buy');
+    const canContract = f && !need.contract && cycles>=2 &&
+      state.contracts.filter(ct=>ct.status==='active' && [ct.sellerOwner,ct.buyerOwner].includes(c.owner)).length<trade.maxContracts;
+    const offers = state.offers.filter(o=>o.status==='open' && o.owner!==c.owner && o.resource===k &&
+      (o.kind==='spot' || (canContract && o.kind==='capacity')))
+      .sort((a,b)=>alliancePrice(state,a,c.owner)-alliancePrice(state,b,c.owner));
     let best;
-    for (const o of state.offers) {
-      if (o.kind!=='spot' || o.status!=='open' || o.owner===c.owner || o.resource!==k || o.amount>Math.min(room,2*target)) continue;
-      const price = payment(o.amount,alliancePrice(state,o,c.owner));
-      if (price>budget || price>payment(o.amount,cents)) continue;
-      const from = state.cities.find(v => v.id===o.cityId);
-      if (!from || from.readyAt) continue;
-      if (++compared>difficulty+1) break;
-      const workers = game.transportAvailable(c);
-      let quote;
-      // The normal transport selector receives the actual balance after paying
-      // for the order. Apply our tighter spending cap to that exact route.
-      try { quote = game.transportQuote(from,c,k,o.amount,c.stock.money-price,workers); } catch { continue; }
-      const cost = price+quote.fee;
-      if (quote.workers>workers || cost>budget || cost>payment(o.amount,cents) || quote.seconds>(cycles+1)*rules.cycleSeconds) continue;
-      const score = cost/o.amount + quote.seconds/rules.cycleSeconds*.01;
-      if (!best || score<best.score) best = {score,action:'buyOffer',params:{offerId:o.id},cost,resource:k,amount:o.amount};
+    for (const o of offers) {
+      if (searches<=0) break;
+      searches--;
+      if (o.kind==='capacity') {
+        const plan = contractPlan(game,c,o,need,budget);
+        if (plan && plan.score<cents/100 && (!best || plan.score<best.score)) best=plan;
+        continue;
+      }
+      const amount = Math.min(o.amount,target);
+      const candidate = tradeQuote(game,c,o,amount);
+      if (!candidate) continue;
+      const {quote,params} = candidate;
+      if (quote.total>budget || quote.total>payment(amount,cents) || quote.seconds>(cycles+1)*rules.cycleSeconds) continue;
+      const score = quote.total/amount;
+      if (!best || score<best.score || (score===best.score && quote.seconds<best.seconds)) {
+        best = {score,seconds:quote.seconds,action:'buyOffer',params,cost:quote.total,resource:k,amount,goal:'shortage'};
+      }
     }
     if (best) return best;
-    const amount = Math.min(target,room,trade.maxAmount,Math.floor(state.shop.stock[k]||0),Math.floor(budget*100/Math.max(1,cents)));
-    if (amount>0 && cents>0) return {action:'shop',params:{resource:k,side:'buy',amount},cost:payment(amount,cents)};
+    if (f && !need.contract) {
+      const bid = bidPlan(game,c,task,need,budget,cents,now);
+      if (bid) return bid;
+    }
+    const stock = state.shop.stock[k] ?? 0;
+    const emergency = state.shop.stock[k]===0 && state.shop.refreshAt>0 && (k==='water'||k==='food');
+    const amount = Math.floor(Math.min(target,emergency?target:stock,Math.floor(budget)*100/Math.max(1,cents)));
+    if (amount>0 && cents>0) return {action:'shop',params:{resource:k,side:'buy',amount,expectedCents:cents},
+      cost:payment(amount,cents),goal:'shortage'};
   }
 }
 
-function surplus(game,c,task,now) {
-  const {prices,trade} = game.config;
-  const open = game.state.offers.filter(o => o.owner===c.owner && o.status==='open');
-  if (open.length >= trade.maxOffers) return;
-  // Sell only what the city itself produces. Do not speculate with the owner's
-  // building materials, stock reserved for pending orders or inbound cargo.
+function surplus(game,c,task,now,budget,difficulty) {
+  const {prices,trade} = game.config, state = game.state;
+  const open = state.offers.filter(o => o.owner===c.owner && o.status==='open');
+  // Sell only local output. Keep stock for our own needs and seller commitments.
   const products = new Set(c.buildings.filter(b => !b.readyAt).flatMap(b => Object.keys(game.definition(b).output)));
-  let best;
+  let best, sale, searches = difficulty+1;
   for (const k of products) {
-    if (k==='power' || !Object.hasOwn(prices,k) || now<task.bought?.[k] || inboundAmount(game,c,k)>0 || open.some(o => o.resource===k && o.cityId===c.id)) continue;
+    if (k==='power' || !Object.hasOwn(prices,k) || now<task.bought?.[k] || inboundAmount(game,c,k)>0) continue;
+    if (state.contracts.some(ct=>ct.status==='active' && ct.seller===c.id && ct.resource===k)) continue;
+    const listings = open.filter(o => o.resource===k && o.cityId===c.id);
+    if (listings.some(o=>o.kind!=='spot')) continue;
     const reserve = Math.max(60,12*demand(game,c,k),c.supplyThresholds[k]||0, ['wood','stone'].includes(k)?140:0);
     const spare = Math.floor(c.stock[k]-reserve);
-    if (spare<8 || best && spare<=best.spare) continue;
-    const amount = Math.min(20,spare,trade.maxAmount);
-    const price = Math.max(trade.minUnitPrice,Math.min(trade.maxUnitPrice,priceCents(prices[k]*.95)/100));
-    best = {spare,action:'offer',params:{resource:k,amount,price,kind:'spot'}};
+    if (spare<1) continue;
+    const bids = state.offers.filter(o=>o.kind==='bid' && o.status==='open' && o.owner!==c.owner && o.resource===k)
+      .sort((a,b)=>b.priceCents-a.priceCents);
+    for (const bid of bids) {
+      if (searches<=0) break;
+      searches--;
+      const amount = Math.floor(Math.min(spare,bid.amount,trade.maxAmount));
+      const candidate = tradeQuote(game,c,bid,amount);
+      if (!candidate) continue;
+      const {quote,params} = candidate, cost = quote.freight+quote.tariff;
+      if (cost>budget || quote.total<=0 || quote.total<amount*shopCents(game,k,'sell')/100) continue;
+      if (!sale || quote.total/amount>sale.score) sale = {action:'buyOffer',params,cost,resource:k,amount,
+        income:quote.goods,score:quote.total/amount,goal:'supply'};
+    }
+    if (listings.length || open.length>=trade.maxOffers || spare<8 || best && spare<=best.spare) continue;
+    const amount = Math.floor(Math.min(20,spare,trade.maxAmount));
+    const cents = Math.max(1, Math.ceil(trade.minUnitPrice*100), Math.min(Math.floor(trade.maxUnitPrice*100),priceCents(prices[k]*.95)));
+    if (amount>0 && cents/100<=trade.maxUnitPrice) {
+      best = {spare,action:'offer',params:{resource:k,amount,price:cents/100,kind:'spot'},goal:'surplus'};
+    }
   }
-  return best;
+  return sale || best;
 }
 
 function choose(game,f,c,task,now) {
   if (c.readyAt) return {goal:'building'};
   if (c.salePrice || game.state.pendingActions.some(a => a.cityId===c.id)) return {goal:'committed'};
-  const difficulty = f?.difficulty ?? 3;
   const budget = Math.max(0,Math.min(task.limit-task.spent,c.stock.money-task.reserve));
   const build = f || task.care;
   const buy = f ? f.trade : task.buy, sell = f ? f.trade : task.sell;
@@ -289,10 +377,14 @@ function choose(game,f,c,task,now) {
   }
   if (now >= (task.tradeAt||0) && (buy || sell)) {
     task.tradeAt = now+30000;
-    const plan = buy && purchase(game,c,task,budget,difficulty,now);
-    if (plan) return {...plan,goal:'shortage'};
-    const listing = sell && surplus(game,c,task,now);
-    if (listing) return {...listing,goal:'surplus'};
+    const plan = buy && purchase(game,c,task,budget,f,now);
+    if (plan) return plan;
+    const listing = sell && surplus(game,c,task,now,budget,f?.difficulty ?? 3);
+    if (listing) return listing;
+  }
+  if (f) {
+    const growth = growthPlan(game,f,c,task,budget,now);
+    if (growth) return growth;
   }
   if (build && now >= (task.buildAt||0)) {
     const plan = construction(game,c,f,budget);
@@ -301,7 +393,7 @@ function choose(game,f,c,task,now) {
       return {...plan,goal:'construction'};
     }
   }
-  if (f && f.expand && now >= (f.expandAt||0) && owned(game,f.id).length<f.maxCities && owned(game,f.id).length<game.config.rules.maxCities && has(c,'waterworks') && has(c,'farm') && c.stock.water>50 && c.stock.food>50 && game.available(c)>=game.config.rules.foundingWorkers && affordable(c,game.config.rules.foundingCost,budget)) {
+  if (f && f.expand && !c.upgradeAt && c.level>=2 && has(c,'lumber') && has(c,'quarry') && now >= (f.expandAt||0) && owned(game,f.id).length<f.maxCities && owned(game,f.id).length<game.config.rules.maxCities && has(c,'waterworks') && has(c,'farm') && c.stock.water>50 && c.stock.food>50 && game.available(c)>=game.config.rules.foundingWorkers && affordable(c,game.config.rules.foundingCost,budget)) {
     f.expandAt = now+(f.profile==='expansion'?180000:300000);
     const pos = settlement(game,f,c);
     if (pos) return {action:'found',params:{...pos,sourceCityId:c.id,name:`${f.username} ${owned(game,f.id).length+1}`},cost:game.config.rules.foundingCost.money||0,goal:'expand'};
@@ -328,6 +420,7 @@ function decide(game,entry,now) {
       user.username = c.ownerName;
       task = entry;
     }
+    if (f) task.limit = Math.max(900,game.cityCost(c.level).money);
     Object.assign(task,treasury(game,task,now));
     plan = choose(game,f,c,task,now);
   }
@@ -337,19 +430,39 @@ function decide(game,entry,now) {
   const {action,params,cost=0} = plan;
   const resource = plan.resource || params.resource;
   const result = game.action(user,action,{...params,cityId:c?.id});
+  const posted = action==='offer' && game.state.offers.find(o=>o.id===result);
   if (task) {
-    task.spent += cost;
-    if (['shop','buyOffer'].includes(action)) (task.bought ??= {})[resource] = now+300000;
-    if (action==='offer') (task.sold ??= {})[resource] = now+300000;
+    task.spent = Math.round((task.spent+cost)*100)/100;
+    if (action==='upgrade' || action==='unlock') task.growAt=now+30000;
+    if (plan.goal==='bid') {
+      posted.expiresAt = plan.expiresAt;
+      (task.bidAt ??= {})[resource] = now+300000;
+    }
+    if (['shortage','bid','contract','materials'].includes(plan.goal)) (task.bought ??= {})[resource] = now+300000;
+    if (['surplus','supply'].includes(plan.goal)) (task.sold ??= {})[resource] = now+300000;
   }
   entry.history.unshift({at:now,action,reason:plan.goal,cityId:c?.id || result,city:c?.name || params.name,
-    type:params.type,resource,amount:plan.amount || params.amount,cost,offerId:params.offerId});
+    type:params.type,resource,amount:plan.amount || params.amount,cost,income:plan.income,cycles:plan.cycles,
+    offerId:params.offerId || posted?.id});
   entry.history.length = Math.min(12,entry.history.length);
 }
 
 export function tickBots(game, now = clock(game)) {
   const b = game.state.bots;
-  if (!b || game.state.paused || (!b.enabled && !b.stewardship)) return;
+  if (!b || game.state.paused) return;
+  // Expiry is part of a bid's terms. A paused faction stops making decisions
+  // but still receives the unused escrow after its offer times out.
+  for (const o of game.state.offers) {
+    if (o.kind!=='bid' || o.status!=='open' || !o.expiresAt || o.expiresAt>now) continue;
+    const f = b.factions[o.owner];
+    if (!f || !game.state.cities.some(c=>c.id===o.cityId && c.owner===f.id)) continue;
+    const refund = o.escrow;
+    game.coreAction(actor(f),'cancelOffer',{cityId:o.cityId,offerId:o.id});
+    f.history.unshift({at:now,action:'cancelOffer',reason:'expiry',cityId:o.cityId,
+      resource:o.resource,amount:o.amount,income:refund,offerId:o.id});
+    f.history.length = Math.min(f.history.length,12);
+  }
+  if (!b.enabled && !b.stewardship) return;
   const due = [];
   if (b.enabled) for (const f of Object.values(b.factions)) if (!f.paused && now>=f.nextAt) due.push(f);
   if (b.stewardship) for (const task of Object.values(b.stewards)) {

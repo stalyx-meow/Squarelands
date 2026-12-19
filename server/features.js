@@ -1,3 +1,5 @@
+import { tradeShop } from './shop.js';
+import { cancelOrder } from './market.js';
 import { storageGroup, occupied } from '../shared/storage.js';
 import { dispatchCargo, inboundAmount } from './cargo.js';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +9,7 @@ const fail=message=>{throw new Error(message);};
 const neighbors=(x,y)=>[[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
 export function territoryCapacity(c){return (2*c.level+1)**2;}
 function settleOwnership(game,c,owner){
-  for(const o of game.state.offers.filter(o=>o.cityId===c.id&&o.status==='open')){game.credit(c,o.kind==='spot'?o.resource:'money',o.kind==='spot'?o.amount:o.collateral);o.status='cancelled';}
+  for(const o of game.state.offers.filter(o=>o.cityId===c.id&&o.status==='open'))cancelOrder(game,c,o);
   for(const ct of game.state.contracts.filter(ct=>ct.status==='active'&&(ct.seller===c.id||ct.buyer===c.id))){const seller=game.state.cities.find(c=>c.id===ct.seller),buyer=game.state.cities.find(c=>c.id===ct.buyer);if(buyer)game.credit(buyer,'money',ct.escrow);if(seller)game.credit(seller,'money',ct.collateral);ct.escrow=ct.collateral=0;ct.remaining=0;ct.status='cancelled';}
   game.state.pendingActions=game.state.pendingActions.filter(a=>a.cityId!==c.id);
   delete game.state.bots?.stewards?.[c.id];
@@ -193,7 +195,11 @@ export function tickFeatures(game,now,dt){
   for(const c of game.state.cities.filter(c=>!c.readyAt)){
     const targets=Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(game,c,k)]).filter(([k,value])=>value!==null&&c.stock[k]<value));
     requestSupply(game,c,targets,now);
-    for(const k of Object.keys(game.config.prices)){const limit=saleLimit(game,c,k);if(limit===null||occupied(c.stock,k)>game.capacity(c,k))continue;const amount=Math.max(0,Math.floor(c.stock[k]-limit));if(amount){game.pay(c,{[k]:amount},'autoSale');game.credit(c,'money',Math.floor(amount*Math.round(game.config.prices[k]*game.config.economy.sellMultiplier*100)/100),'shop');game.state.shop.stock[k]=(game.state.shop.stock[k]||0)+amount;}}
+    for (const resource of Object.keys(game.config.prices)) {
+      const limit = saleLimit(game,c,resource);
+      if (limit===null || occupied(c.stock,resource)>game.capacity(c,resource)) continue;
+      const amount = Math.floor(c.stock[resource]-limit);
+      if (amount>0) tradeShop(game,c,{resource,amount,side:'sell'},true);
+    }
   }
-
 }

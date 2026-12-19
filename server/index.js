@@ -26,6 +26,9 @@ if(saved&&(previousWorld.featureVersion??0)<3){db.prepare('VACUUM INTO ?').run(r
 if(saved && !previousWorld.storageVersion) {
   db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v210-${Date.now()}.sqlite`));
 }
+if (saved && previousWorld.storageVersion && !previousWorld.marketVersion) {
+  db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v220-${Date.now()}.sqlite`));
+}
 const game=new Game(previousWorld??createState());
 restartClock(game.state);
 const save=()=>db.prepare('INSERT INTO saves (id,state) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state').run(JSON.stringify(game.state));
@@ -50,7 +53,7 @@ const admin=(user,p)=>{
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(target.id);game.log('管理员更新了用户账号');
   }
   else if(p.op==='settings'){game.state.settings=p.reset?configured():applySettings(game.config,p.values);game.log('管理员更新了世界参数');}
-  else if(p.op==='reset'){if(p.confirm!=='重置世界')throw new Error('请输入“重置世界”确认');const settings=game.config;game.state=new Game(createState(undefined,settings)).state;game.state.settings=settings;game.tick();game.log('管理员重新生成了世界');}
+  else if(p.op==='reset'){if(p.confirm!=='重置世界')throw new Error('请输入“重置世界”确认');const settings=game.config;game.state=new Game(createState(undefined,settings)).state;game.state.settings=settings;game.refreshShop();game.tick();game.log('管理员重新生成了世界');}
   else if(p.op==='refreshShop'){game.refreshShop();}
   else if(p.op==='password'){if(typeof p.password!=='string'||p.password.length<10||p.password.length>128)throw new Error('新密码长度为 10–128 位');const salt=randomBytes(16).toString('hex');db.prepare('UPDATE users SET salt=?,hash=? WHERE id=?').run(salt,hash(p.password,salt),user.id);db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);}
   else throw new Error('未知管理操作');
@@ -80,7 +83,7 @@ const dispatch=async(req,res)=>{
       limiter(`account:${user.id}`,180);
       if(url.pathname==='/api/logout'){db.prepare('DELETE FROM sessions WHERE token=?').run(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(200,{ok:true});}
       const p=await body(req);
-      if(url.pathname==='/api/action'&&p.action==='quoteCargo')return json(200,{ok:true,result:game.coreAction(user,p.action,p)});
+      if(url.pathname==='/api/action'&&['quoteCargo','quoteMarket','priceHistory'].includes(p.action))return json(200,{ok:true,result:game.coreAction(user,p.action,p)});
       const snapshot=structuredClone(game.state);
       if(p.action==='message'&&p.toUser){p.recipient=db.prepare('SELECT id,username FROM users WHERE id=? AND banned=0').get(p.toUser);if(!p.recipient)throw new Error('目标玩家不存在');}else delete p.recipient;
       if(['alliancePolicy','allianceInvite'].includes(p.action)&&p.playerId)p.validPlayer=!!db.prepare('SELECT id FROM users WHERE id=? AND banned=0').get(p.playerId);

@@ -196,6 +196,26 @@ const labels = {
 };
 entries[' / 周期'] = ' / cycle';
 entries['产能合约违约：退回本期货款并赔付保证金'] = 'Production contract defaulted. The buyer received a refund and compensation.';
+Object.assign(entries, {
+  '商城价格已变化，请重新确认':'Shop price changed. Please review the new quote.',
+  '官方商城本期库存不足':'Insufficient shop stock this period',
+  '资金不足，需预留运费和关税':'Insufficient funds for freight and tariffs',
+  '单价超出服务器允许范围或超过两位小数':'Check the unit price range and use at most two decimal places',
+  '订单余量或报价已变化，请重新确认':'Remaining quantity or quote changed. Please review again.',
+  '订单剩余数量不足':'Insufficient quantity left on the order',
+  '求购城仓储空间不足':'Insufficient room at the receiving city',
+  '供货库存或求购托管余额不足':'Insufficient goods or escrow',
+  '该求购已到期':'This bid has expired',
+  '挂单城池已变更':'The listing city has changed',
+  '无效的行情时间范围':'Invalid price history range',
+  '运输工人不足':'Insufficient freight workers',
+  '机场燃油不足':'Insufficient airport fuel',
+  '挂单已被成交或撤回':'The order was filled or cancelled',
+  '仓储空间不足，还缺 ':' storage short by ',
+  '，请扩建':' units. Expand the ',
+  '运输路线被禁运封锁':'Embargo blocks this route',
+  '联盟政策禁止与该玩家运输或贸易':'Alliance policy blocks trade and transport with this player'
+});
 const phrases=Object.keys(entries).sort((a,b)=>b.length-a.length);const matcher=new RegExp(phrases.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'g');
 let lang='zh-CN';try{lang=localStorage.getItem('squarelands.language')||(navigator.language.toLowerCase().startsWith('zh')?'zh-CN':'en');}catch{}
 let protect=()=>[],onChange=()=>{};
