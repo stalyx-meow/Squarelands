@@ -173,7 +173,7 @@ export function installMarket(ui) {
     if (!contracts.length) return empty(t('还没有产能合约。在未来产能市场购买或发布订单。','Buy or post a futures offer to start a contract.'));
     return [...contracts].reverse().map(ct => `<article class="shipment">
       <div class="row-between">${item(ct.resource)}
-        <span>${escape(cityBy(ct.seller)?.name)} → ${escape(cityBy(ct.buyer)?.name)}</span>
+        <span>${escape(cityBy(ct.seller)?.name ?? ct.sellerName)} → ${escape(cityBy(ct.buyer)?.name ?? ct.buyerName)}</span>
         <span class="tag">${ct.status==='active' ? t('下期交付 ','Next dispatch ') + timeLeft(ct.nextAt) : t('已结束','Finished')}</span>
       </div>
       <p>${t('每期','Per cycle')} ${ct.amount} × ${ct.price} · ${t('已发货','Dispatched')} ${ct.delivered} · ${t('违约','Defaults')} ${ct.defaults} · ${t('剩余期数','Remaining')} ${ct.remaining}</p>

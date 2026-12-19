@@ -1,0 +1,45 @@
+#map-layers.enabled,#map-layers[aria-expanded=true] {background:#ffd66a}
+#layer-menu,#minimap {position:absolute;left:calc(var(--edge) + 56px);bottom:var(--bottom)}
+#layer-menu {width:min(235px,calc(100vw - 84px));max-height:calc(100% - var(--top) - var(--bottom));overflow:auto;padding:10px 11px 14px;overscroll-behavior:contain;scrollbar-width:thin}
+#layer-menu header,#layer-menu footer {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#layer-menu header {padding-left:7px;margin-bottom:4px}
+#layer-menu button {min-height:34px;font-size:14px;border-radius:6px}
+#layer-menu header button {width:34px;font-size:20px;line-height:1}
+#layer-menu>button {display:flex;align-items:center;justify-content:space-between;width:100%;padding:4px 9px;text-align:left}
+#layer-menu button:hover {background:#f6dfad}
+#layer-menu>button[aria-pressed=true] {background:#f2e4bf;color:#135340}
+#layer-menu>button[aria-pressed=true]::after {content:'✓';color:var(--accent);font-size:17px}
+#layer-menu footer {border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+#layer-menu footer button {flex:1;border:1px solid #cdb283}
+#layer-menu footer button[aria-pressed=true] {color:#fff5d8;background:var(--accent);border-color:var(--accent)}
+.map-key {display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px 0;color:var(--muted);font-size:12px;line-height:1.5;font-weight:600}
+.map-key span {display:flex;align-items:center;gap:3px}
+.map-key i {width:11px;height:11px;border-radius:50%;border:1px solid var(--ink)}
+#minimap {width:clamp(128px,13vw,192px);padding:4px;border-radius:9px}
+#minimap canvas {width:100%;border-radius:4px;cursor:crosshair;touch-action:manipulation}
+#minimap button {position:absolute;right:-10px;top:-12px;width:28px;height:28px;line-height:1;border:2px solid var(--ink);border-radius:50%;font-size:18px;background:var(--paper)}
+#world-panel:has(#layer-menu:not([hidden])) #minimap {visibility:hidden}
+@media(max-width:860px){
+  #minimap {left:var(--edge);bottom:auto;top:var(--top);width:112px}
+  #layer-menu button {min-height:39px}
+  #world-panel:has(:is(#objective,#tile-panel):not([hidden])) #layer-menu {z-index:1}
+  #world-panel:has(#found-banner:not([hidden])) #minimap {visibility:hidden}
+}
+@media(max-width:680px){
+  #world-panel:has(#tile-panel:not([hidden])) :is(#minimap,#layer-menu) {display:none}
+}
+@media(max-height:540px){
+  #layer-menu button {min-height:32px}
+  #minimap {left:calc(var(--edge) + 54px);top:auto;bottom:var(--bottom);width:110px}
+}
+/* Reserve the tool column on short portrait screens and while planning. */
+@media(max-width:860px) and (max-height:680px){
+  #minimap {left:calc(var(--edge) + 54px)}
+}
+@media(max-height:560px){
+  #map-tools {max-height:calc(100% - var(--top) - var(--bottom));overflow-y:auto;scrollbar-width:none;padding-bottom:7px}
+}
+@media(max-width:720px){
+  #world-panel:has(#planning-panel:not([hidden])) #minimap {visibility:hidden}
+  #world-panel:has(#planning-panel:not([hidden])) #layer-menu {max-height:calc(60dvh - var(--top) - var(--bottom) - 10px)}
+}

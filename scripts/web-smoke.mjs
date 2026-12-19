@@ -60,6 +60,30 @@ async function checkGame(page, url) {
   await visible('#current-city strong');
   assert.equal(await page.locator('#current-city strong').textContent(), '青川');
 
+  await click('#map-layers');
+  for (const key of await page.locator('#layer-menu [data-layer]').evaluateAll(nodes => nodes.map(node => node.dataset.layer))) {
+    await click(`#layer-menu [data-layer="${key}"]`);
+    await visible(`#layer-menu [data-layer="${key}"][aria-pressed="true"]`);
+  }
+  await click('#layer-menu [data-layer=normal]');
+  await click('#layer-menu [data-toggle=night]');
+  await click('#layer-menu [data-toggle=mini]');
+  await click('#minimap canvas');
+  await page.keyboard.press('ArrowRight');
+  await click('#minimap button');
+  await click('#profile');
+  await click('#offline-report');
+  await visible('.eco-dialog');
+  await click('#close-dialog');
+  await click('#nav [data-tab=alliance]');
+  await click('[data-edit-flag=player]');
+  await click('#flag-editor [data-pattern=diamond]');
+  await click('#flag-editor [type=submit]');
+  await page.locator('#dialog').waitFor({ state:'hidden' });
+  const updated = await (await page.request.get(`${url}/api/state`)).json();
+  assert.equal(updated.profiles[updated.user.id].flag.pattern, 'diamond');
+  await click('#nav [data-tab=world]');
+
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     for (const tab of ['cities', 'inventory', 'market', 'logistics', 'alliance', 'messages']) {
@@ -67,6 +91,13 @@ async function checkGame(page, url) {
       const panel = page.locator(`#${tab}-panel`);
       await panel.waitFor({ state: 'visible' });
       assert.ok((await panel.innerText()).trim(), `${tab} is empty at ${width}px`);
+      if (tab === 'inventory') {
+        await visible('[data-resource=water] .eco-eta');
+        await click('[data-eco-book]');
+        await click('[data-period=total]');
+        await visible('.eco-summary');
+        await click('#close-dialog');
+      }
       const overflow = await panel.evaluate(el => el.scrollWidth - el.clientWidth);
       assert.ok(overflow <= 2, `${tab} overflows by ${overflow}px at ${width}px`);
     }

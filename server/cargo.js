@@ -1,0 +1,59 @@
+import { RESOURCES } from '../shared/config.js';
+
+export const cargoToll = (game, cargo, rate) => Object.entries(cargo).reduce((sum, [key, amount]) =>
+  sum + Math.ceil(amount * (game.config.prices[key] ?? 1) * rate / 100), 0);
+
+export function inboundAmount(game, city, resource) {
+  let total = 0;
+  for (const sh of game.state.shipments) {
+    if (sh.status === 'transit' && sh.to === city.id) {
+      total += sh.cargo ? sh.cargo[resource] || 0 : sh.resource === resource ? sh.amount : 0;
+    }
+  }
+  return total;
+}
+
+// Reject the whole load before any debit. Scheduled dispatch has no surrounding player transaction.
+export function dispatchCargo(game, from, to, cargo, now = Date.now(), reserve = 0) {
+  game.ready(from);
+  game.ready(to);
+  if (from.id === to.id) throw new Error('请选择另一座城市');
+  if (!cargo || typeof cargo !== 'object' || Array.isArray(cargo)) throw new Error('无效的货物清单');
+  const keys = Object.keys(cargo);
+  if (!keys.length) throw new Error('请添加物资');
+  let total = 0;
+  for (const key of keys) {
+    if (!Object.hasOwn(RESOURCES, key)) throw new Error('未知物资');
+    game.amount(cargo[key]);
+    if (cargo[key] > from.stock[key]) throw new Error(`${RESOURCES[key][0]}库存不足`);
+    if (key !== 'money' && cargo[key] + to.stock[key] + inboundAmount(game, to, key) > game.capacity(to)) {
+      throw new Error(`${RESOURCES[key][0]}仓储空间不足`);
+    }
+    total += cargo[key];
+  }
+  const budget = from.stock.money - (cargo.money || 0) - reserve;
+  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo);
+  if (quote.fee > budget) throw new Error('运费不足');
+  if (quote.fuel && from.stock.fuel < quote.fuel + (cargo.fuel || 0)) throw new Error('机场燃油不足');
+  quote.cargo = cargo;
+  const sh = game.transport(from, to, keys[0], total, from, now, quote);
+  game.pay(from, cargo, 'transfer');
+  if (keys.length > 1) sh.cargo = { ...cargo };
+  return sh;
+}
+
+export function settleCargo(game, sh) {
+  const to = game.state.cities.find(city => city.id === sh.to);
+  const payer = game.state.cities.find(city => city.id === sh.payer);
+  const receipts = {}, lines = [];
+  for (const [key, amount] of Object.entries(sh.cargo || { [sh.resource]: sh.amount })) {
+    const received = to ? game.credit(to, key, amount, 'transfer') : 0;
+    receipts[key] = received;
+    lines.push(`${RESOURCES[key][0]} ${received}${received < amount ? '（超出仓储部分损耗）' : ''}`);
+  }
+  sh.status = 'arrived';
+  sh.received = Object.values(receipts).reduce((sum, n) => sum + n, 0);
+  if (sh.cargo) sh.receipts = receipts;
+  if (payer) payer.transportWorkers = Math.max(0, (payer.transportWorkers || 0) - sh.workers);
+  game.log(`运输抵达${to?.name || '目的地'}：${lines.join('、')}`, to?.owner);
+}

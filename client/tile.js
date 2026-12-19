@@ -50,9 +50,10 @@ export function installTile({
           ${cities.map(c=>`<option value="${c.id}" ${c.id===current()?.id?'selected':''} data-no-i18n>${escape(c.name)}</option>`).join('')}
         </select></label>
         <div class="form-note">${costText(rules.foundingCost)}<br>${t('需要空闲工人','Available workers needed')} ${rules.foundingWorkers}</div>` :
-        `<div class="form-note">${t('首城免费，初始居民','Free first city. Starting population')} ${rules.startPopulation}
+        `<div class="form-note">${getState().resettlement?.stock?t('免费重建，沿用原城资金和库存。初始居民','Rebuild with saved funds and stock. Population'):t('首城免费，初始居民','Free first city. Starting population')} ${rules.startPopulation}
           <br>${t('建城后，选择领地内的空地建造粮田、风电和水厂。','Then select land in your territory to build farms, wind power and waterworks.')}</div>`}
         <p class="danger" role="alert" hidden></p>
+        ${cities.length && cities.length < getState().resettlement?.slots ? `<p class="notice">${t('复用已释放的名额。初始库存仅含部分建城资金和材料，不再额外发放分城物资。','Reusing a colony slot. Only part of the founding payment and materials carry over. No additional starter pack.')}</p>`:''}
         <button class="primary full">${t('确认建城','Found city')}</button>
       </form>`);
     const form=$('#found-form'), submit=form.querySelector('button'), error=form.querySelector('[role=alert]');

@@ -1,0 +1,67 @@
+#open-planning svg {width:23px;height:23px}
+#open-planning[aria-expanded=true] {background:var(--gold)}
+#world-panel:has(#planning-panel:not([hidden])) #objective {display:none}
+#map.planning {cursor:crosshair}
+#planning-panel {
+  position:absolute;top:var(--top);right:var(--edge);display:flex;flex-direction:column;
+  width:336px;max-height:calc(100% - var(--top) - var(--bottom));padding:11px 13px 14px;
+  font-size:13px;line-height:1.45;gap:8px;overflow-wrap:anywhere;
+}
+#planning-panel header,#planning-panel footer,.plan-pick,.plan-layouts,#plan-save {display:flex;align-items:center;gap:7px}
+#planning-panel header h2 {font-size:18px;white-space:nowrap}
+#planning-panel header strong {color:var(--muted);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#planning-panel .close {font-size:23px}
+.plan-tools {display:flex;padding:3px;gap:2px;background:#e9dbb9;border-radius:7px}
+.plan-tools button {flex:1;font-size:13px;min-height:34px;border-radius:5px;white-space:nowrap}
+.plan-tools button[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.plan-body {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.plan-pick canvas {flex:none;width:38px;height:38px;image-rendering:pixelated}
+#planning-panel :is(input,select) {min-width:0;flex:1;height:38px;padding:4px 7px;font-size:14px}
+#planning-panel .outline {white-space:nowrap;min-height:38px;padding:6px;font-size:13px}
+.plan-layouts,#plan-save {margin:6px 0}
+.plan-help,.plan-library p {color:var(--muted);font-size:13px;margin:4px 0 0}
+.plan-total,.plan-warning {padding:7px 9px;background:#e2eccd;border-radius:6px;margin-top:6px;color:#1d5139}
+.plan-warning {background:#ffe1ca;color:var(--danger)}
+.plan-warning button {text-decoration:underline;font-weight:700;padding:4px}
+#plan-estimate p {margin:4px 0}
+#planning-panel footer {border-top:1px solid var(--line);padding-top:8px;gap:4px}
+#planning-panel footer button:not(.primary) {font-size:13px;flex:1;min-height:38px}
+#planning-panel button:disabled {opacity:.45;cursor:default}
+#plan-confirm {font-size:14px;min-height:40px;padding:5px 10px;min-width:43%}
+@media (max-width:720px) {
+  #planning-panel {top:auto;left:var(--edge);width:auto;bottom:var(--bottom);max-height:min(40dvh,340px);gap:5px;padding:7px 10px 10px}
+  #planning-panel header h2 {font-size:16px}
+  #planning-panel .close {height:30px;width:30px}
+  #planning-panel footer {padding-top:4px}
+  .plan-tools button {font-size:12px;min-height:30px}
+  #world-panel:has(#planning-panel:not([hidden])) #map-tools {bottom:auto;top:var(--top);max-height:calc(60dvh - var(--top) - var(--bottom) - 10px);grid-template-columns:repeat(2,1fr);overflow:auto;scrollbar-width:none;padding-bottom:5px}
+}
+@media (max-width:720px) {
+  #world-panel:has(#planning-panel:not([hidden])) :is(.map-info,#minimap) {visibility:hidden}
+  #world-panel:has(#planning-panel:not([hidden])) #layer-menu {top:var(--top);bottom:auto;max-height:calc(60dvh - var(--top) - var(--bottom) - 10px)}
+}
+@media (max-height:540px) {
+  #planning-panel {top:var(--top);left:auto;bottom:auto;width:min(330px,55vw);max-height:calc(100% - var(--top) - var(--bottom));overflow:auto}
+  .plan-body {overflow:visible}
+  #world-panel:has(#planning-panel:not([hidden])) #map-tools {max-height:calc(100% - var(--top) - var(--bottom))}
+}
+
+@media (max-width:720px) and (min-height:541px) {
+  body:has(#planning-panel:not([hidden])) > #toasts {top:var(--top);bottom:auto;max-width:calc(100vw - 116px);left:auto;right:var(--edge);transform:none}
+  #world-panel:has(#planning-panel:not([hidden])) #layer-menu {left:calc(var(--edge) + 105px);max-width:calc(100vw - 2 * var(--edge) - 105px)}
+  #world-panel:has(#planning-panel:not([hidden])) #map-tools {gap:5px}
+  #world-panel:has(#planning-panel:not([hidden])) #map-tools button {width:37px;min-width:37px;height:37px}
+}
+.plan-tools [data-tool=demolish][aria-pressed=true],#plan-confirm.removing,#plan-remove-confirm {background:#a23c2b;color:#fff8e8;box-shadow:inset 0 -3px #702719}
+.plan-removal-options,.plan-review>div:last-child {display:flex;align-items:center;gap:8px}
+.plan-removal-options label {flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:34px;cursor:pointer;background:#f5e7ce;border-radius:6px;font-weight:650;margin:0}
+#planning-panel .plan-removal-options input {width:17px;height:17px;flex:none;accent-color:#a23c2b;margin:0}
+.plan-removal {background:#fae6cd;padding:6px 9px;border-radius:6px;color:#57331f;margin-top:6px}
+.plan-removal p:first-child {font-weight:750;color:var(--danger)}
+.plan-review details {margin:12px 0}
+.plan-review details ul {max-height:25dvh;overflow:auto;padding-inline-start:22px}
+.plan-review summary {cursor:pointer}
+.plan-review>div:last-child button {flex:1}
+.plan-tools button {padding-inline:3px}
+html[lang=en] .plan-tools button {font-size:12px;letter-spacing:-.15px}
+@media(max-width:375px){html[lang=en] .plan-tools button {font-size:11px;padding-inline:2px;letter-spacing:-.35px}}

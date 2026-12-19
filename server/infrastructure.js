@@ -8,7 +8,7 @@ export function railAction(g,user,action,p){
  const k=key(p.x,p.y);
  if(action==='removeRail'){delete g.state.rails[k];return true;}
  if(g.state.rails[k])throw new Error('该格已有铁路');
- g.pay(c,g.config.transport.railCost);g.state.rails[k]={owner:user.id};return true;
+ g.pay(c,g.config.transport.railCost,'construction');g.state.rails[k]={owner:user.id};return true;
 }
 function hubs(g,c,type,reasons,label){
  const built=c.buildings.filter(b=>b.type===type&&!b.readyAt),facility=type==='station'?['车站','station']:['机场','airport'];

@@ -1,3 +1,5 @@
+import { installMapExtras } from './map-extras.js';
+import { drawFlag } from './flags.js';
 import { drawTile, drawBuilding } from '/client/atlas.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -14,6 +16,8 @@ function mayPan() {
 
 export function installMap({ getState, current, getSelected, onSelect, isActive, now }) {
   const canvas = document.getElementById('map');
+  let planningOverlay;
+  const extras = installMapExtras({getState,current,isActive,now,centerAt,schedule});
   const coord = document.getElementById('map-coord');
   const inspector = document.getElementById('tile-panel');
   const g = canvas.getContext('2d', {alpha:false});
@@ -39,8 +43,9 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     const top = Math.max(0, hud.bottom - rect.top) + 10;
     let bottom = nav.height ? nav.top - rect.top - 10 : height - 10;
     let right = width - 12;
-    if (!inspector.hidden) {
-      const sheet = inspector.getBoundingClientRect();
+    const panel = document.querySelector('#planning-panel:not([hidden])') || inspector;
+    if (!panel.hidden) {
+      const sheet = panel.getBoundingClientRect();
       if (sheet.width > width * .65) bottom = Math.min(bottom, sheet.top - rect.top - 10);
       else if (sheet.width) right = sheet.left - rect.left - 12;
     }
@@ -246,7 +251,9 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
       if (x < -110 || x > width+110 || y < -12 || y > height+12) continue;
       g.textAlign = 'center';
       g.font = `bold ${scale<32 ? 11 : 13}px system-ui, sans-serif`;
-      const max = Math.min(scale*3-4, 220)-18;
+      const flag = scale >= 32 && (state.profiles[city.owner]?.flag || state.alliances.find(a=>a.flag && a.members.includes(city.owner))?.flag);
+      const flagSpace = flag ? 23 : 0;
+      const max = Math.min(scale*3-4, 220)-18-flagSpace;
       const level = scale < 32 ? '' : `  Lv.${city.level}`;
       const letters = Array.from(city.name);
       let title = city.name + level;
@@ -254,13 +261,14 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
         letters.pop();
         title = letters.join('') + '…' + level;
       }
-      const length = Math.min(max, Math.ceil(g.measureText(title).width))+18;
+      const length = Math.min(max, Math.ceil(g.measureText(title).width))+18+flagSpace;
       g.fillStyle = '#1b3049ef';
       g.beginPath();
       g.roundRect(x-length/2, y-11, length, 22, 5);
       g.fill();
       g.fillStyle = mine ? '#ffe39c' : '#e8f4ff';
-      g.fillText(title, x, y+5, length-14);
+      if (flag) drawFlag(g,flag,x-length/2+7,y-6,18,12);
+      g.fillText(title, x+flagSpace/2, y+5, length-14-flagSpace);
     }
   }
 
@@ -327,6 +335,8 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     rails(state.rails);
     towns(state);
     shipments(state);
+    extras.draw(g,state,{width,height,ox,oy,scale,area});
+    planningOverlay?.(g,toScreenX,toScreenY,scale);
     const hover = cursor && !pointers.size && isActive() ? toTile(cursor) : null;
     if (hover && inside(hover.x, hover.y)) marker(hover, false);
     if (selected && inside(selected.x,selected.y)) marker(selected, true);
@@ -425,6 +435,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
   document.getElementById('zoom-out').onclick = () => zoom(.8);
   new ResizeObserver(schedule).observe(canvas);
   function reset() {
+    extras.reset();
     clearTimeout(animation);
     cancelAnimationFrame(frame);
     frame = seed = cursor = tap = selectionKey = overview = overviewTiles = null;
@@ -432,5 +443,6 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     canvas.style.cursor = '';
     fitted = false;
   }
-  return {draw, centerCity, centerAt, fitMap, reset};
+  return {draw, centerCity, centerAt, fitMap, reset, cellAt:event=>toTile(local(event)),
+    drawPlanning(fn){ planningOverlay=fn; schedule(); }};
 }

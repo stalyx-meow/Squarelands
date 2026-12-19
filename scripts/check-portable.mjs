@@ -25,7 +25,10 @@ for (const role of selection === 'all' ? ['server', 'client'] : [selection]) {
   const required = [metadata.main, `electron/${role}-preload.cjs`, `electron/ui/${role}.html`, `electron/ui/${role}.js`,
     'electron/settings.cjs', 'electron/ui/desktop.css', 'electron/ui/i18n.js', 'shared/i18n.js'];
   if (role === 'server') required.push('electron/server-controller.cjs', 'electron/core-update.cjs', 'server/index.js',
-    'shared/config.js', 'client/index.html', 'client/app.js', 'client/style.css');
+    'shared/config.js', 'client/index.html', 'client/app.js', 'client/style.css',
+    'client/planning.js', 'client/economy.js', 'client/map-extras.js', 'client/flags.js', 'client/cargo.js',
+    'client/planning.css', 'client/map-extras.css', 'client/economy.css', 'client/dispatch.css',
+    'client/abandon.js', 'shared/abandon.js', 'server/abandon.js', 'shared/planning.js', 'shared/flags.js', 'server/planning.js', 'server/economy.js', 'server/cargo.js', 'server/expansion.js');
   for (const file of required) assert(read(file).length > 0, file);
   console.log(`${product} ${platform}-${arch}: packaged files verified`);
   if (role === 'server' && process.platform === hosts[platform] && process.arch === arch) {

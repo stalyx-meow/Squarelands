@@ -1,0 +1,39 @@
+import { isDeepStrictEqual } from 'node:util';
+import { MAX_PLAN, previewPlan } from '../shared/planning.js';
+import { railAction } from './infrastructure.js';
+
+// Game.action owns the transaction. Validate the complete draft before starting any work.
+export function applyPlan(game,user,{cityId,items,expectedCost,expectedRemoval}) {
+  const city=game.city(user,cityId);
+  game.ready(city);
+  if (!Array.isArray(items) || !items.length || items.length>MAX_PLAN || items.some(item=>
+    !item || !Number.isSafeInteger(item.x) || !Number.isSafeInteger(item.y) ||
+    !['build','upgrade','rail','demolish','removeRail'].includes(item.kind))) throw new Error('无效施工计划 / Invalid plan');
+  const quote=previewPlan(game.state,city,items);
+  if (quote.issues.length) {
+    const {item,error}=quote.issues[0];
+    throw new Error(`(${item.x}, ${item.y}) ${error.join(' / ')}`);
+  }
+  if (!expectedCost || Object.keys(expectedCost).length!==Object.keys(quote.cost).length ||
+    Object.entries(quote.cost).some(([resource,n])=>expectedCost[resource]!==n)) {
+    throw new Error('造价已变化，请重新确认 / Review the new cost');
+  }
+  if (quote.removal) {
+    const removal=quote.removal;
+    if(!isDeepStrictEqual(expectedRemoval,removal))throw new Error('拆除影响已变化，请重新确认 / Review the updated removal');
+    const ids=new Set(items.filter(i=>i.kind==='demolish').map(i=>i.buildingId));
+    city.buildings=city.buildings.filter(b=>!ids.has(b.id));
+    for(const item of items)if(item.kind==='removeRail')railAction(game,user,'removeRail',{cityId,x:item.x,y:item.y});
+    for(const [key,n] of Object.entries(removal.refund))game.credit(city,key,n,'construction');
+    game.log(`${city.name}：拆除 ${removal.buildings} 栋建筑、${removal.rails} 格铁路`,user.id);
+    return {count:items.length,removal};
+  }
+  if (quote.workers>game.constructionAvailable(city)) throw new Error('建筑工人不足 / Not enough builders');
+  if (Object.keys(quote.shortfall).length) throw new Error('施工物资不足 / Insufficient materials');
+  for (const {kind,x,y,type,buildingId} of items) {
+    if (kind==='build') game.build(user,{cityId,x,y,type});
+    if (kind==='upgrade') game.upgrade(user,{cityId,buildingId});
+    if (kind==='rail') railAction(game,user,'rail',{cityId,x,y});
+  }
+  return {count:items.length,cost:quote.cost};
+}

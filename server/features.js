@@ -1,3 +1,4 @@
+import { dispatchCargo, inboundAmount } from './cargo.js';
 import { randomUUID } from 'node:crypto';
 import {allianceOf} from '../shared/politics.js';
 import { expandWorld } from './world.js';
@@ -24,14 +25,14 @@ export function featureAction(game,user,action,p){
     if(!target||target.owner===user.id||!target.salePrice)fail('城池不在出售中');if(p.expectedPrice!==undefined&&p.expectedPrice!==target.salePrice)fail('售价已变更，请重新确认');if(game.state.cities.filter(c=>c.owner===user.id).length>=game.config.rules.maxCities)fail('城池数量已达到服务器上限');
     if(target.readyAt||target.upgradeAt||target.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能收购');
     if(game.state.pendingActions.some(p=>p.cityId===target.id)||game.state.shipments.some(s=>s.status==='transit'&&(s.to===target.id||s.from===target.id||s.payer===target.id))||game.state.contracts.some(ct=>ct.status==='active'&&(ct.seller===target.id||ct.buyer===target.id))||game.state.offers.some(o=>o.cityId===target.id&&o.status==='open'))fail('城池有未结运输或订单，请结清后再收购');
-    game.pay(buyer,{money:target.salePrice});const seller=game.state.cities.find(c=>c.owner===target.owner&&c.id!==target.id&&!c.readyAt);if(!seller)fail('卖家需保留另一座已建成城池收款');game.credit(seller,'money',target.salePrice);settleOwnership(game,target,user);game.log(`${user.username} 收购了「${target.name}」`);return true;
+    game.pay(buyer,{money:target.salePrice},'property');const seller=game.state.cities.find(c=>c.owner===target.owner&&c.id!==target.id&&!c.readyAt);if(!seller)fail('卖家需保留另一座已建成城池收款');game.credit(seller,'money',target.salePrice,'property');settleOwnership(game,target,user);game.log(`${user.username} 收购了「${target.name}」`);return true;
   }
   const c=game.city(user,p.cityId);game.ready(c);
   if(action==='unlock'){
     const {x,y}=p;if(!Number.isInteger(x)||!Number.isInteger(y)||!game.inBounds(x,y))fail('请选择有效地块');
     if(game.state.claims[`${x},${y}`])fail('地块已有归属');if(Object.values(game.state.claims).filter(v=>v===c.id).length>=territoryCapacity(c))fail('领地数量达到上限，请升级城池');
     if(!neighbors(x,y).some(([xx,yy])=>game.state.claims[`${xx},${yy}`]===c.id))fail('只能解锁紧邻本城领地的地块');
-    game.pay(c,{money:game.config.territory.unlockMoney,wood:game.config.territory.unlockWood,stone:game.config.territory.unlockStone});game.state.claims[`${x},${y}`]=c.id;expandWorld(game.state.world,[{x,y}],game.config.territory);
+    game.pay(c,{money:game.config.territory.unlockMoney,wood:game.config.territory.unlockWood,stone:game.config.territory.unlockStone},'construction');game.state.claims[`${x},${y}`]=c.id;expandWorld(game.state.world,[{x,y}],game.config.territory);
   }
   if(action==='threshold'||action==='supplyThreshold'){if(p.mode==='default')p.value=game.capacity(c)*(action==='threshold'?game.config.automation.saleRatio:game.config.automation.supplyRatio);else if(p.mode==='disabled')p.value=null;}
   if(action==='threshold'){if(typeof p.resource!=='string'||!Object.hasOwn(game.config.prices,p.resource))fail('未知物资');if(p.value!==null&&(!Number.isFinite(p.value)||p.value<0||p.value>1000000))fail('阈值须为 0–1000000，留空关闭');if(p.value!==null&&(supplyLimit(game,c,p.resource)??0)>p.value)fail('自动出售阈值不能低于补货下限');if(p.mode==='default')delete c.thresholds[p.resource];else c.thresholds[p.resource]=p.value;}
@@ -63,7 +64,6 @@ export function featureAction(game,user,action,p){
 }
 export const supplyLimit=(g,c,k)=>{const value=Object.hasOwn(c.supplyThresholds,k)?c.supplyThresholds[k]:g.capacity(c)*g.config.automation.supplyRatio;if(value===null)return null;const sale=k==='money'?null:saleLimit(g,c,k);return Math.min(value,sale===null?Infinity:sale);};
 export const saleLimit=(g,c,k)=>Object.hasOwn(c.thresholds,k)?c.thresholds[k]:g.capacity(c)*g.config.automation.saleRatio;
-const inboundAmount=(game,c,resource)=>game.state.shipments.filter(s=>s.status==='transit'&&s.to===c.id&&s.resource===resource).reduce((n,s)=>n+s.amount,0);
 function donorReserve(game,c,resource){return Math.max(supplyLimit(game,c,resource)||0,resource==='money'?100:Math.ceil(c.population*(game.config.needs[resource]||0)*2));}
 export function sendSupply(game,from,to,resource,requested,now=Date.now()){
   const inbound=inboundAmount(game,to,resource);
@@ -76,35 +76,71 @@ export function sendSupply(game,from,to,resource,requested,now=Date.now()){
     if(quote.workers>workers){whole=Math.min(whole,Math.floor(workers*quote.unitsPerWorker));if(whole<1)return {sent:0,reason:'workers'};quote=game.transportQuote(from,to,resource,whole,budget(),workers);}
     const fee=quote.fee;
     if(from.stock.money<fee+(resource==='money'?whole:0)+(supplyLimit(game,from,'money')||0))return {sent:0,reason:'funds'};
-    const shipment=game.transport(from,to,resource,whole,from,now,quote);game.pay(from,{[resource]:whole});return {sent:whole,shipment:shipment.id};
+    if(quote.fuel && resource==='fuel' && from.stock.fuel < whole+quote.fuel)return {sent:0,reason:'stock-workers-capacity'};
+    const shipment=game.transport(from,to,resource,whole,from,now,quote);game.pay(from,{[resource]:whole},'transfer');return {sent:whole,shipment:shipment.id};
   }catch{return {sent:0,reason:'route-workers'};}
 }
-export function requestSupply(game,c,cost,now=Date.now(),manual=false){
-  if(!manual&&c.autoSupply===false)return false;let sent=false;
-  for(const [resource,need] of Object.entries(cost)){
-    let shortage=Math.max(0,Math.ceil(need-(c.stock[resource]||0)-inboundAmount(game,c,resource)));
-    for(const from of game.state.cities.filter(v=>v.owner===c.owner&&v.id!==c.id&&!v.readyAt).sort((a,b)=>Math.abs(a.x-c.x)+Math.abs(a.y-c.y)-Math.abs(b.x-c.x)-Math.abs(b.y-c.y))){
-      if(!shortage)break;const result=sendSupply(game,from,c,resource,shortage,now);shortage-=result.sent;sent ||= result.sent>0;
+// Only combine requests from the same donor, destination and dispatch cycle. If the
+// combined load cannot travel, preserve the original per-item partial shipment rules.
+function sendBatch(game, from, to, requests, now) {
+  const load = {};
+  for (const [key, requested] of Object.entries(requests)) {
+    const room = key === 'money' ? Infinity : game.capacity(to) - to.stock[key] - inboundAmount(game, to, key);
+    const spare = from.stock[key] - donorReserve(game, from, key);
+    const amount = Math.floor(Math.min(requested, room, spare, game.config.trade.maxAmount));
+    if (amount > 0) load[key] = amount;
+  }
+  if (Object.keys(load).length > 1) {
+    try {
+      dispatchCargo(game, from, to, load, now, supplyLimit(game, from, 'money') || 0);
+      return Object.fromEntries(Object.keys(requests).map(key => [key, { sent: load[key] || 0, reason: 'stock-workers-capacity' }]));
+    } catch { /* Insufficient shared capacity or funds. Try smaller loads below. */ }
+  }
+  return Object.fromEntries(Object.entries(requests).map(([key, amount]) => [key, sendSupply(game, from, to, key, amount, now)]));
+}
+export function requestSupply(game, c, cost, now = Date.now(), manual = false) {
+  if (!manual && c.autoSupply === false) return false;
+  const requests = {};
+  for (const [key, need] of Object.entries(cost)) {
+    const missing = Math.ceil(need - c.stock[key] - inboundAmount(game, c, key));
+    if (missing > 0) requests[key] = missing;
+  }
+  if (!Object.keys(requests).length) return false;
+  const distance = city => Math.abs(city.x - c.x) + Math.abs(city.y - c.y);
+  const donors = game.state.cities.filter(v => v.owner === c.owner && v.id !== c.id && !v.readyAt);
+  let sent = false;
+  for (const from of donors.sort((a, b) => distance(a) - distance(b))) {
+    const results = sendBatch(game, from, c, requests, now);
+    for (const [key, result] of Object.entries(results)) {
+      sent ||= result.sent > 0;
+      requests[key] -= result.sent;
+      if (requests[key] <= 0) delete requests[key];
     }
-  }return sent;
+    if (!Object.keys(requests).length) break;
+  }
+  return sent;
 }
 export function tickFeatures(game,now,dt){
-  for(const c of game.state.cities.filter(c=>!c.readyAt)){
-    c.transferRules=c.transferRules.filter(r=>game.state.cities.some(to=>to.id===r.to&&to.owner===c.owner));
-    for(const rule of c.transferRules){
-      if(now<rule.nextAt)continue;
-      // Skip missed periods: never emit an offline/backlogged burst of shipments.
-      rule.nextAt=now+game.config.rules.cycleSeconds*1000;
-      const to=game.state.cities.find(to=>to.id===rule.to);
-      if(to.readyAt){rule.status='target-building';rule.lastAmount=0;continue;}
-      const result=sendSupply(game,c,to,rule.resource,rule.amount,now);
-      rule.lastAt=now;rule.lastAmount=result.sent;rule.status=result.sent===rule.amount?'sent':result.sent?'partial':result.reason;
+  for (const c of game.state.cities.filter(c => !c.readyAt)) {
+    c.transferRules = c.transferRules.filter(r => game.state.cities.some(to => to.id === r.to && to.owner === c.owner));
+    const due = c.transferRules.filter(r => now >= r.nextAt);
+    for (const [id, rules] of Map.groupBy(due, rule => rule.to)) {
+      const to = game.state.cities.find(city => city.id === id);
+      const requests = Object.fromEntries(rules.map(rule => [rule.resource, rule.amount]));
+      const results = to.readyAt ? {} : sendBatch(game, c, to, requests, now);
+      for (const rule of rules) {
+        rule.nextAt = now + game.config.rules.cycleSeconds * 1000;
+        const { sent, reason } = results[rule.resource] || { sent: 0, reason: 'target-building' };
+        rule.lastAt = now;
+        rule.lastAmount = sent;
+        rule.status = sent === rule.amount ? 'sent' : sent ? 'partial' : reason;
+      }
     }
   }
   for(const c of game.state.cities.filter(c=>!c.readyAt)){
     const targets=Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(game,c,k)]).filter(([k,value])=>value!==null&&c.stock[k]<value));
     requestSupply(game,c,targets,now);
-    for(const k of Object.keys(game.config.prices)){const limit=saleLimit(game,c,k);if(limit===null)continue;const amount=Math.max(0,Math.floor(c.stock[k]-limit));if(amount){game.pay(c,{[k]:amount});game.credit(c,'money',Math.floor(amount*Math.round(game.config.prices[k]*game.config.economy.sellMultiplier*100)/100));game.state.shop.stock[k]=(game.state.shop.stock[k]||0)+amount;}}
+    for(const k of Object.keys(game.config.prices)){const limit=saleLimit(game,c,k);if(limit===null)continue;const amount=Math.max(0,Math.floor(c.stock[k]-limit));if(amount){game.pay(c,{[k]:amount});game.credit(c,'money',Math.floor(amount*Math.round(game.config.prices[k]*game.config.economy.sellMultiplier*100)/100),'shop');game.state.shop.stock[k]=(game.state.shop.stock[k]||0)+amount;}}
   }
   for(const pending of [...game.state.pendingActions]){
     const c=game.state.cities.find(c=>c.id===pending.cityId);if(!c||c.owner!==pending.user.id){game.state.pendingActions=game.state.pendingActions.filter(p=>p.id!==pending.id);continue;}

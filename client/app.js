@@ -1,3 +1,7 @@
+import { abandonDialog } from './abandon.js';
+import { installEconomy } from './economy.js';
+import { installPlanning } from './planning.js';
+import { installCargo } from './cargo.js';
 import { installMap } from './map.js';
 import { installTile } from './tile.js';
 import { renderCity } from './cities.js';
@@ -44,12 +48,18 @@ const locale=globalThis.SquarelandsI18n.install({
     ...(state?.cities||[]).map(c=>c.name),...(state?.messages||[]).map(m=>m.text)],
   onChange:()=>{closeMenus();render();if(tab==='admin')renderAdmin();}
 });
+const economy=installEconomy({...ui,drafts});
+const planning=installPlanning({...ui,map,clearSelection:()=>{selected=mode=null;render();}});
+const renderLogistics=installCargo({...ui,cityBy,ownCities});
 $('.version').textContent='Squarelands  v'+VERSION;
 function toast(message,error=false){
   const el=document.createElement('div');
   el.className='toast'+(error?' error-toast':'');
   el.textContent=message;
-  $('#toasts').append(el);
+  const stack=$('#toasts');
+  stack.querySelectorAll('.toast:not(.error-toast)').forEach(item=>item.remove());
+  while(stack.childElementCount>=2)stack.firstElementChild.remove();
+  stack.append(el);
   setTimeout(()=>el.remove(),3600);
 }
 function openDialog(html){
@@ -68,6 +78,8 @@ dialog.addEventListener('click',e=>{
 async function api(url,data){const response=await fetch(url,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});const result=await response.json();if(!response.ok){const error=new Error(result.error||'请求失败');error.status=response.status;error.shortage=result.shortage;throw error;}return result;}
 async function act(action,p={},message='操作已完成'){try{const result=await api('/api/action',{action,...p});session.invalidate();if(result.result?.pending)toast('正在自动调配物资，到货后执行');else if(message)toast(message);const formFor={policy:p.playerId?'player-policy':'policy-form',threshold:'threshold-form',constructionReserve:'builders-form',transportReserve:'freight-reserve-form',supplyThreshold:'supply-threshold-form',transferRule:'periodic-transfer-form',sellCity:'sale-form'}[action];if(formFor)drafts.delete(`${p.cityId}:${formFor}`);await refresh();return true;}catch(error){if(error.shortage&&!p.shortageMode)empire.shortage(error,action,p);else toast(error.message,true);return false;}}
 function resetSession(){
+  economy.reset();
+  planning.close();
   session.invalidate();
   sessionKnown=false;
   state=cityId=selected=mode=null;
@@ -94,7 +106,7 @@ async function refresh(){
     else if(!state)$('#auth-error').textContent=error.message;
     return;
   }
-  if(state && state.world.seed!==data.world.seed){selected=mode=null;map.reset();closeDialog();}
+  if(state && state.world.seed!==data.world.seed){selected=mode=null;planning.close();economy.reset();map.reset();closeDialog();}
   if(!data.world.tiles&&state)data.world.tiles=state.world.tiles;
   state=data;
   sessionKnown=true;
@@ -216,6 +228,7 @@ function showTab(next){
 function changeSection(next){
   section=next;
   renderCities();
+  economy.render(tab,section);
   $('#cities-panel').scrollTop=0;
 }
 function renderCities(){
@@ -227,6 +240,16 @@ function renderCities(){
   }
   renderCity(c,panel,{state,$,escape,number,duration,now,productionText,upgradeDialog,demolishDialog,act,
     features,drafts,language,locate,chooseBuild,showTab,section,changeSection});
+  if(section==='overview'||section==='property') {
+    panel.insertAdjacentHTML('beforeend',`<div class="closure-entry row-between" data-no-i18n><span class="muted">${t('移除整座城并释放领地','Remove this city and release its land')}</span><button class="outline danger" id="abandon-city">${t('废弃城市','Abandon city')}</button></div>`);
+    $('#abandon-city').onclick=()=>abandonDialog(ui,c,(id,last)=>{
+      for(const key of drafts.keys())if(key.startsWith(`${c.id}:`))drafts.delete(key);
+      section='overview'; mode=selected=null;
+      cityId=id||ownCities()[0]?.id;
+      showTab('world');
+      if(last)map.fitMap();else map.centerCity();
+    });
+  }
   paintBuildings(panel);
 }
 for(const event of ['input','change'])$('#cities-panel').addEventListener(event,e=>{
@@ -282,7 +305,9 @@ function render(){
     tile.render(selected.x,selected.y);
     paintBuildings($('#inspector'));
   }
+  economy.render(tab,section);
   renderObjective(c);
+  planning.render(world,!!selected||!!mode);
   if(world)map.draw();
 }
 function renderObjective(c){
@@ -291,8 +316,9 @@ function renderObjective(c){
   $('#found-banner').hidden=!mode||tab!=='world';
   $('#found-banner span').textContent=mode==='build'?t('选择城内的空地','Pick an empty city tile'):t('选择无主的平原、丘陵或高原','Choose unclaimed plains, hills or highlands');
   if(box.hidden)return;
-  const heading=!c?t('建立第一座城','Found your first city'):c.readyAt?t('城池奠基中','Building your city'):t('建造第一处设施','Build your first facility');
-  const hint=!c?t('找一块临水的平原，首座城池免费。','Try a riverside plain. Your first city is free.'):c.readyAt?duration((c.readyAt-now())/1000):t('选中领地内的空地，先建一片粮田。','Select an open tile in your city to start a farm.');
+  const moving=!!state.resettlement?.stock;
+  const heading=!c?(moving?t('重新选址','Resettle'):t('建立第一座城','Found your first city')):c.readyAt?t('城池奠基中','Building your city'):t('建造第一处设施','Build your first facility');
+  const hint=!c?(moving?t('免费重建，保留原城资金和库存。','Rebuild free with your previous funds and stock.'):t('找一块临水的平原，首座城池免费。','Try a riverside plain. Your first city is free.')):c.readyAt?duration((c.readyAt-now())/1000):t('选中领地内的空地，先建一片粮田。','Select an open tile in your city to start a farm.');
   box.innerHTML=`<h3>${heading}</h3><p>${hint}</p>${c?.readyAt?'':`<button class="primary full">${c?t('选择地块建造','Choose a tile'):t('开始选址','Choose a site')}</button>`}`;
   box.onclick=e=>{if(e.target.closest('button'))c?chooseBuild():startFound();};
 }
@@ -349,16 +375,18 @@ $('#cancel-found').onclick=()=>{mode=null;render();};
 document.addEventListener('keydown',e=>{
   if(!state||dialog.open||e.key!=='Escape')return;
   if($('.popover:not([hidden])'))closeMenus();
+  else if(planning.active())planning.close();
   else if(tab!=='world')showTab('world');
   else{mode=selected=null;render();}
 });
 function productionText(d,level=1){const v=buildingStats(d,level),parts=[];if(Object.keys(v.output).length)parts.push(`产出 ${costText(v.output)} / 周期`);if(v.housing)parts.push(`居住空间 +${v.housing}`);if(v.storage)parts.push(`每种物资仓储 +${v.storage}`);if(v.education)parts.push(`教育 +${v.education}`);if(v.comfort)parts.push(`舒适度 ${v.comfort>0?'+':''}${v.comfort}`);parts.push(`岗位 ${v.workers} 人`);if(Object.keys(v.input).length)parts.push(`消耗 ${costText(v.input)} / 周期`);return parts.join('<br>');}
 function upgradeDialog(c,b){const max=b?b.level>=RULES.maxBuildingLevel:c.level>=RULES.maxCityLevel;if(max){toast('已达到最高等级');return;}openDialog(`<h2>升级${b?BUILDINGS[b.type].name:'城池'}</h2><p>Lv.${b?.level||c.level} → Lv.${(b?.level||c.level)+1}</p><div class="form-note">${costText(b?clientBuildingCost(b.type,b.level+1):Object.fromEntries(Object.entries(state.settings.rules.cityUpgradeCost).map(([k,v])=>[k,v*c.level])))}<br>${b?'施工期间建筑暂停运转，升级后产能、岗位和消耗按等级增加。':'升级需要足够可用的建筑工人。升级只增加可用领地数量；在地图点击相邻无主地块手动解锁。'}</div><button class="primary full" id="confirm-upgrade">确认升级</button>`);$('#confirm-upgrade').onclick=async()=>{if(await act('upgrade',{cityId:c.id,buildingId:b?.id},'升级工程已启动'))closeDialog();};}
-function demolishDialog(c,b){openDialog(`<h2>拆除${BUILDINGS[b.type].name}</h2><p>将立即拆除并返还当前等级建造成本的 30%，超出仓储的材料会损耗。</p><button id="confirm-demolish" class="outline full danger spaced">确认拆除</button>`);$('#confirm-demolish').onclick=async()=>{if(await act('demolish',{cityId:c.id,buildingId:b.id},'建筑已拆除'))closeDialog();};}
+function demolishDialog(c,b){
+  const percent=Number((state.settings.economy.demolishRefund*100).toFixed(2));
+  openDialog(`<h2>${t('拆除','Demolish ')}${BUILDINGS[b.type].name} · Lv.${b.level}</h2><p data-no-i18n>${t(`将立即拆除并返还当前等级建造成本的 ${percent}%，超过拆除后仓储容量的返还物资会损耗。`,`Demolish now and refund ${percent}% of this level’s cost. Refunds above the remaining storage capacity will be lost.`)}</p><button id="confirm-demolish" class="outline full danger spaced">${t('确认拆除','Confirm demolition')}</button>`);
+  $('#confirm-demolish').onclick=async()=>{if(await act('demolish',{cityId:c.id,buildingId:b.id,expectedType:b.type,expectedLevel:b.level},t('建筑已拆除','Building demolished')))closeDialog();};
+}
 function empty(icon,text,go,label){return `<div class="empty-state"><span class="empty-icon">${icon}</span>${text}${label?`<br><button class="outline spaced" data-go="${go}">${label} →</button>`:''}</div>`;}
-const resourceOptions=(money=false)=>[...(money?['money']:[]),...Object.keys(PRICES)].map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('');
-function renderLogistics(){const c=current(),panel=$('#logistics-panel');panel.innerHTML=`<div class="row-between"><h2 class="panel-title">物资流转</h2><button class="outline" id="transfer">＋ 城市间调拨</button></div><div class="notice">运输按地形寻找成本较低的可通行路线，水域使用海运。铁路、航空可用时优先；每人载货量普通 50、铁路 250、航空 500。工人抵达后归还。路线、关税和禁运在发车时结算。</div>${state.shipments.length?[...state.shipments].reverse().map(sh=>{const progress=sh.status==='arrived'?100:Math.max(0,Math.min(100,(now()-sh.departAt)/(sh.arriveAt-sh.departAt)*100));return `<article class="shipment"><h3>${escape(cityBy(sh.from)?.name)} <span style="color:var(--accent)">→</span> ${escape(cityBy(sh.to)?.name)} <span class="tag">${sh.status==='arrived'?'已抵达':duration((sh.arriveAt-now())/1000)}</span></h3><p>${RESOURCES[sh.resource][0]} × ${sh.amount} · ${{road:'普通运输',rail:'铁路',air:'航空'}[sh.mode||'road']} · 运输费用 ${sh.fee} · 工人 ${sh.workers} · 路线 ${sh.path.length} 格${sh.received!==undefined?' · 实收 '+number(sh.received):''}</p>${sh.fallbackReasons?`<p class="muted" data-no-i18n>${escape(locale.language()==='en'?'Normal transport fallback at dispatch:':'发车时回退普通运输：')}${['rail','air'].map(mode=>`${locale.language()==='en'?(mode==='rail'?'Rail':'Air'):(mode==='rail'?'铁路':'航空')} — ${(sh.fallbackReasons[mode]||[]).map(r=>escape(r[locale.language()==='en'?'en':'zh'])).join('；')}`).join(' · ')}</p>`:''}<div class="progress"><span style="width:${progress}%"></span></div></article>`;}).join(''):empty('⌁','暂时没有运输任务。购买现货或向另一座城市调拨物资后，车队将在此显示。')}`;$('#transfer').onclick=transferDialog;}
-function transferDialog(){const c=current(),others=ownCities().filter(v=>v.id!==c?.id);if(!c||!others.length){toast('需要至少两座城市才能调拨物资',true);return;}openDialog(`<h2>城市间物资调拨</h2><p>从 ${escape(c.name)} 发车，按地形和距离计费。</p><form id="transfer-form"><label>目的城市<select name="to">${others.map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('')}</select></label><label>调拨物资<select name="resource">${resourceOptions(true)}</select></label><label>数量<input name="amount" type="number" min="1" max="${state.settings.trade.maxAmount}" value="30" required></label><div class="form-note">运费 = 路线地形成本 × 0.25 + 数量 × 0.03（向上取整），另加第三方关税。时间 = 8 + 路线成本 × 1.2 秒。</div><button class="primary full">安排发车</button></form>`);$('#transfer-form').onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));if(await act('transfer',{cityId:c.id,...p,amount:Number(p.amount)},'运输队已出发'))closeDialog();};}
 async function renderAdmin(){try{const data=await api('/api/admin');if(tab!=='admin')return;$('#admin-panel').innerHTML=`<div class="notice">root 操作立即影响共享世界，所有资源调整与世界操作会记录在动态中。</div><div class="row-between"><h2 class="panel-title">世界控制</h2><button class="outline" id="admin-pause">${state.paused?'恢复世界':'暂停世界'}</button></div><div class="metrics"><article class="info-card"><h3>账号</h3><div class="value">${data.users.length}</div></article><article class="info-card"><h3>城邦</h3><div class="value">${data.stats.cities}</div></article><article class="info-card"><h3>活跃合约</h3><div class="value">${data.stats.contracts}</div></article></div><div class="row-between"><button class="outline" id="admin-settings">世界参数</button><button class="outline" id="admin-shop">刷新官方商城</button><button class="outline" id="admin-password">修改 root 密码</button><button class="outline danger" id="admin-reset">重置世界</button></div><h2 class="panel-title spaced">物资发放</h2><form id="grant-form" class="form-grid"><label>目标城池<select name="cityId">${state.cities.map(c=>`<option value="${c.id}">${escape(c.name)} / ${escape(c.ownerName)}</option>`).join('')}</select></label><label>物资<select name="resource">${Object.keys(RESOURCES).map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('')}</select></label><label>发放数量<input type="number" min="1" max="1000000" name="amount" value="500" required></label><div><button class="outline spaced">确认发放</button></div></form><h2 class="panel-title spaced">账号管理</h2>${data.users.map(u=>`<div class="admin-row"><span>${escape(u.username)} <span class="tag">${u.role==='root'?'ROOT':u.banned?'已封禁':'玩家'}</span></span>${u.role!=='root'?`<button data-ban="${u.id}" data-value="${!u.banned}" class="${u.banned?'':'danger'}">${u.banned?'解封':'封禁账号'}</button>`:''}</div>`).join('')}`;
     empire.adminControls($('#admin-panel'),data);$('#admin-settings').onclick=features.settings;$('#admin-pause').onclick=()=>adminAct({op:'pause',value:!state.paused});$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
   }catch(e){toast(e.message,true);}}
