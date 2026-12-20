@@ -1,6 +1,6 @@
 import { railRoute } from './rail-route.js';
 import { railManagement } from './rail.js';
-import {playerPolicy} from '../shared/politics.js';
+import {playerPolicy,allianceOf} from '../shared/politics.js';
 const key=(x,y)=>`${x},${y}`;
 export function railAction(g,user,action,p){
  if(!['rail','removeRail'].includes(action))return railManagement(g,user,action,p);
@@ -39,6 +39,13 @@ export function fastRoutes(g,from,to,diagnostics={rail:[],air:[]},amount,railPla
  if(rail)out.push(rail);
  // A fixed railway timetable permits ordinary road fallback, never a fuel draw.
  if(railPlan)return out;
+ const port=c=>g.state.league?.projects.some(p=>p.type==='port'&&p.status==='complete'&&
+   p.cityId===c.id&&p.allianceId===allianceOf(g.state,c.owner)?.id)&&g.operatingWorkers(c)>0;
+ if(amount>=50 && port(from) && port(to) && allowed(from.x,from.y) && allowed(to.x,to.y)){
+  const distance=Math.hypot(from.x-to.x,from.y-to.y);
+  out.push({mode:'sea',path:[{x:from.x,y:from.y},{x:to.x,y:to.y}],distance,tolls:{},seconds:5+distance*.09,
+    service:{[from.id]:2,[to.id]:2},serviceFee:4,feeMultiplier:.08});
+ }
  if(airFrom.length&&airTo.length&&allowed(to.x,to.y)&&allowed(from.x,from.y)){
   const distance=Math.hypot(from.x-to.x,from.y-to.y);out.push({mode:'air',path:[{x:from.x,y:from.y},{x:to.x,y:to.y}],distance,tolls:{},seconds:config.airBaseSeconds+distance*config.airSeconds,feeMultiplier:config.airFeeMultiplier,fuel:config.airFuel});
  }

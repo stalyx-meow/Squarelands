@@ -2,6 +2,9 @@ import { capacityFor, occupied, storageGroup } from './storage.js';
 
 // Used by both the confirmation sheet and the authoritative transaction.
 export const reasons = {
+  finance: ['先结清本城贷款、债券或投资','Settle loans, bonds or investments first'],
+  war: ['等待本城参战任务结束','Wait for the conflict to end'],
+  league: ['先完成或取消联盟项目与投标','Complete or cancel alliance projects and bids first'],
   military: ['先召回并解散本城军团，等待护送任务结束','Recall and disband local corps and finish escorts'],
   building: ['等待本城和建筑施工、升级完成', 'Wait for construction and upgrades to finish'],
   founding: ['等待本城派出的建城队返回', 'Wait for the founding crew to return'],
@@ -15,6 +18,7 @@ export function blockers(state, city) {
   const id = city.id, result = [];
   if (city.readyAt || city.upgradeAt || city.buildings.some(b => b.readyAt)) result.push('building');
   if (state.cities.some(c => c.foundingSource === id && c.readyAt)) result.push('founding');
+  if (city.commitment) result.push(city.commitment);
   if (city.militaryLocked) result.push('military');
   if (city.salePrice) result.push('selling');
   if (state.offers.some(o => o.cityId === id && o.status === 'open')) result.push('offers');

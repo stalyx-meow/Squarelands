@@ -1,3 +1,4 @@
+import { drawLandmarks, drawHonor } from './landmarks.js';
 import { installMapExtras } from './map-extras.js';
 import { drawFlag } from './flags.js';
 import { drawTile, drawBuilding } from '/client/atlas.js';
@@ -283,6 +284,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
       g.fillStyle = mine ? '#ffe39c' : '#e8f4ff';
       if (flag) drawFlag(g,flag,x-length/2+7,y-6,18,12);
       g.fillText(title, x+flagSpace/2, y+5, length-14-flagSpace);
+      if(scale>=32 && state.seasons?.badges[city.owner])drawHonor(g,state.seasons.badges[city.owner],x+length/2,y);
     }
   }
 
@@ -350,6 +352,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     towns(state);
     shipments(state);
     extras.draw(g,state,{width,height,ox,oy,scale,area});
+    drawLandmarks(g,state,toScreenX,toScreenY,scale,width,height);
     planningOverlay?.(g,toScreenX,toScreenY,scale);
     const hover = cursor && !pointers.size && isActive() ? toTile(cursor) : null;
     if (hover && inside(hover.x, hover.y)) marker(hover, false);

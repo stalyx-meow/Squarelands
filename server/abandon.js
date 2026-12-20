@@ -7,7 +7,7 @@ export function abandonCity(game,user,p) {
   const city = game.city(user,p.cityId), state = game.state;
   if (typeof p.confirm !== 'string' || p.confirm !== city.name) throw new Error('请输入完整城名 / Enter the exact city name');
   assertMilitaryCityFree(game,city);
-  const blocked = blockers(state,city);
+  const blocked = blockers(state,{...city,commitment:game.commitments(city)});
   if (blocked.length) throw new Error(blocked.map(key=>reasons[key].join(' / ')).join(' · '));
   const owned = state.cities.filter(c=>c.owner===user.id);
   const last = owned.length === 1;

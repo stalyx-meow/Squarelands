@@ -1,4 +1,5 @@
 import { foodPerCycle, upkeep } from '../shared/military.js';
+import { warTargetBusy } from '../shared/war.js';
 
 const camps = [
   ['北林营地', 'Pine Camp', .32, .29, 5, 150],
@@ -37,7 +38,7 @@ export function refreshTargets(game) {
   m.targets = placed.sort((a,b) => a.index-b.index);
 }
 
-export function missionQuote(game, user, unit, { kind, targetId }) {
+export function missionQuote(game, user, unit, { kind, targetId }, match) {
   if (unit.status !== 'idle') throw new Error('军团已有任务 / Corps already deployed');
   const home = game.city(user, unit.cityId);
   let target;
@@ -47,9 +48,11 @@ export function missionQuote(game, user, unit, { kind, targetId }) {
     if (city.salePrice) throw new Error('不能驻防挂牌城市 / City listed for sale');
     const { id, name, x, y } = city;
     target = { id, name, x, y, power:0, reward:0 };
+  } else if (kind==='war' && match && match.target.id===targetId) {
+    target=match.target;
   } else if (kind === 'attack' || kind === 'escort') {
     const camp = game.state.military.targets.find(t => t.id === targetId);
-    if (!camp || !neutral(game, camp)) throw new Error('只能选择未被占领的中立据点 / Choose a neutral camp');
+    if (!camp || !neutral(game, camp) || warTargetBusy(game.state,targetId)) throw new Error('只能选择未被占领的中立据点 / Choose a neutral camp');
     target = { ...camp };
     // Escorting a caravan only involves breaking through the outer patrol.
     if (kind === 'escort') target.power = Math.ceil(target.power * .65);

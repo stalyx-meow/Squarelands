@@ -1,3 +1,5 @@
+import { livingReport } from './living.js';
+import { seasonReport } from './seasons.js';
 import { randomUUID } from 'node:crypto';
 import { RESOURCES } from '../shared/config.js';
 
@@ -57,7 +59,7 @@ function account(game, user) {
 }
 
 function snapshot(game, cities, time, lastMission) {
-  return { time, lastMission, cities: cities.map(c => ({
+  return { time, simulationTime:game.now(), lastMission, cities: cities.map(c => ({
     id: c.id, name: c.name, level: c.level, ready: !c.readyAt, population: c.population,
     stock: { ...c.stock }, deliveries: book(game, c).deliveries,
     built: c.buildings.reduce((n,b) => n + (b.readyAt && !b.upgrading ? 0 : b.level), 0)
@@ -96,6 +98,9 @@ export function economyView(game, user, now = Date.now()) {
     const current = snapshot(game, cities, now, reports[0]?.id);
     if (previous && now - previous.time >= 60000 && (previous.cities.length || cities.length)) {
       manager.report = changes(previous, current);
+      const living=livingReport(game,user,previous.simulationTime),seasons=seasonReport(game,user,previous.simulationTime);
+      if(living)manager.report.living=living;
+      if(seasons)manager.report.seasons=seasons;
       // A report ID also separates missions resolved on the same simulation tick.
       const boundary = reports.findIndex(r => r.id === previous.lastMission);
       const recent = boundary < 0 ? reports : reports.slice(0, boundary);

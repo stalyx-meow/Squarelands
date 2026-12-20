@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { warLease, warTargetBusy } from '../shared/war.js';
 import { DEFAULT_POLICY, ESCORT_CARGO, equipmentCapacity, foodCapacity, upkeep } from '../shared/military.js';
 import { accepting, joinEscort, supplierReward } from './military-cargo.js';
 import { missionQuote, neutral, refreshTargets } from './military-routes.js';
@@ -48,7 +49,7 @@ export function militaryView(game, user) {
   })) : [];
   return {
     ...(user.role === 'root' && { worldCorpsCount:state.corps.length }),
-    enabled:state.enabled, targets:state.enabled ? state.targets.filter(t => neutral(game,t)) : [],
+    enabled:state.enabled, targets:state.enabled ? state.targets.filter(t => neutral(game,t) && !warTargetBusy(game.state,t.id)) : [],
     escorts, corps:state.corps.filter(mine(user)), templates:state.templates.filter(mine(user)),
     reports:state.reports.filter(mine(user))
   };
@@ -119,6 +120,7 @@ export function militaryAction(game, user, action, p) {
   if (action === 'militaryMode') {
     if (user.role !== 'root') fail('需要 root 权限 / Root only');
     if (typeof p.enabled !== 'boolean') fail('世界模式无效 / Invalid world mode');
+    if (!p.enabled && game.state.war?.enabled) fail('请先关闭联盟战争 / Disable alliance wars first');
     if (!p.enabled && state.corps.length) fail(`请先由各玩家解散全服剩余 ${state.corps.length} 支军团 / Players must disband ${state.corps.length} remaining corps first`);
     state.enabled = p.enabled;
     if (state.enabled) refreshTargets(game);
@@ -142,6 +144,8 @@ export function militaryAction(game, user, action, p) {
   }
   const unit = state.corps.find(c => c.owner === user.id && c.id === p.corpsId);
   if (!unit) fail('找不到自己的军团 / Corps not found');
+  if ((action==='militaryOrder'||preview||action==='militaryDisband') && warLease(game.state,unit.id))
+    fail('请先撤销参战授权 / Withdraw the war pledge first');
   if (action === 'militaryOrder' || preview) return order(game,user,unit,p,preview);
   if (action === 'militaryPolicy') {
     unit.policy = checkPolicy(p.policy,unit.policy);

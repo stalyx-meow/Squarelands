@@ -19,6 +19,11 @@ const line = {
 // Small hand-pixelled navigation sprites, shared by the dock and ledger titles.
 const palette = {k:'#292939', d:'#80412e', o:'#c86c36', t:'#e59d4a', y:'#ffca44', w:'#fff2bc', b:'#348aca', c:'#76dcff', v:'#375385', g:'#4e9c4f', l:'#b4db50', r:'#d34639', f:'#ff7855', p:'#a77ac1', s:'#8d9ba3', a:'#dce3d6'};
 const sprites = {
+  atlas: [
+    '     kkkkk     ','   kkccwwckk   ','  kblllgcccbk  ',' kbllggglcccbk ',' kblgggllcbgbk ',
+    'kbblglgcccgggbk','kvcbgbbbblgggbk','kvbbccbbllglbbk','kvbcclglbblgbbk','kvbbblllgcbbbvk',
+    ' kvbbbglggbbvk ',' kvvvbbggbvvvk ','  kkvvbgbvvkk  ','    kkvvvkk    ','      kkk      '
+  ],
   world: [
     '   kk      kk  ','  kwwkk  kkwwk ',' kwwtwwkkwwtwk ',' kglgtwcwwglwk ',' klggtkccwlgwk ',' kwgwtkkctwwtk ',' kwtwtwkctygwk ',' kwcwtwcckwrwk ',' ktcwtccktwrwk ',' ktcckckttrwwk ','kwwwccwtwwwwtk ','kwwkkwwtwwkkwk ',' kk  kkwwk  kk ','       kk      '],
   inventory: [

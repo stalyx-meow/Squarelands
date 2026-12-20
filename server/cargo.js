@@ -1,3 +1,4 @@
+import { recordArrival } from './seasons.js';
 import { ensureRoom } from './storage.js';
 import { RESOURCES } from '../shared/config.js';
 
@@ -82,6 +83,7 @@ export function settleCargo(game, sh) {
   if (to?.specialization==='commerce' && (sh.offerId || sh.contractId) && sh.freight>0 && sh.received>0) {
     game.credit(to,'money',sh.freight*.2*Math.min(1,sh.received/sh.amount),'commerce');
   }
+  recordArrival(game,sh,to);
   if (sh.cargo) sh.receipts = receipts;
   if (payer) payer.transportWorkers = Math.max(0, (payer.transportWorkers || 0) - sh.workers);
   game.log(`运输抵达${to?.name || '目的地'}：${lines.join('、')}`, to?.owner);

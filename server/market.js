@@ -1,5 +1,6 @@
+import { revenue } from './finance.js';
 import { randomUUID } from 'node:crypto';
-import { alliancePrice, allianceOf } from '../shared/politics.js';
+import { alliancePrice, tradingBlocked } from '../shared/politics.js';
 import { priceCents, payment, orderPayment } from '../shared/money.js';
 import { cargoToll } from './cargo.js';
 import { ensureRoom } from './storage.js';
@@ -57,8 +58,7 @@ function counterparty(game, user, order) {
   if (order.expiresAt <= game.now()) fail('该求购已到期');
   if (order.owner === user.id) fail('不能购买自己的挂单');
   checkResource(game,order.resource);
-  if (allianceOf(game.state,order.owner)?.external[user.id]?.embargo ||
-      allianceOf(game.state,user.id)?.external[order.owner]?.embargo) fail('联盟政策禁止与该玩家运输或贸易');
+  if (tradingBlocked(game.state,order.owner,user.id)) fail('联盟政策禁止与该玩家运输或贸易');
   const other = game.state.cities.find(c => c.id===order.cityId);
   if (!other || other.owner!==order.owner) fail('挂单城池已变更');
   game.ready(other);
@@ -172,6 +172,7 @@ export function marketAction(game,user,city,action,p) {
   else game.pay(to,{money:q.goods},'trade');
   const sh = game.transport(from,to,o.resource,n,city,now,route);
   game.credit(from,'money',q.goods,'trade');
+  revenue(game,from,'factory',q.goods,o.resource);
   o.originalAmount ??= o.amount;
   o.amount -= n;
   if (bid) o.escrow = o.amount*o.priceCents/100;

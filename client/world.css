@@ -1,0 +1,35 @@
+.world-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 22px;background:#215954;color:#fff8d7;border:2px solid #203a44;border-radius:9px;box-shadow:inset 0 -4px #194746;margin-bottom:16px}
+.world-banner h2 {font-size:24px;margin:2px 0;color:#ffdc7c;line-height:1.3}
+.world-banner small {color:#dcf1de;font-size:14px}
+.world-banner button {margin:4px;color:var(--ink);background:#fff4ce}
+.world-goal {padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:#f7eac9}
+.world-goal div {display:flex;gap:6px;margin-top:8px}
+.world-goal span {flex:1;text-align:center;background:#e3d5b0;border-radius:4px;font-size:13px;font-weight:bold}
+.world-goal span.reached {background:var(--accent);color:white}
+.bank-grid,.honor-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.honor-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+:is(#world-content,#bank-form) p {margin:7px 0 12px;font-size:14px}
+:is(.bank-grid,.honor-grid,.bank-row,#world-content .info-card) small {display:block;color:var(--muted);margin:6px 0 2px;font-size:13px}
+.world-ranking {display:grid;grid-template-columns:1fr auto;gap:0 10px;border-top:1px dashed var(--line);margin-top:8px;padding:7px 0}
+.world-ranking small {grid-column:1/-1}
+.world-ranking.mine strong {color:var(--accent)}
+.bank-row,.world-entry {display:flex;gap:8px;align-items:center;border-top:1px dashed #c9b98f;padding:12px 0;flex-wrap:wrap}
+.bank-row {margin-top:10px}
+.bank-row>div,.world-entry>div {flex:1 1 160px;min-width:0}
+.world-entry>small {width:134px;color:var(--muted)}
+.world-entry b {margin:0 4px}
+#bank-form label {margin:14px 0 8px}
+#bank-form select {max-width:100%;min-width:0;width:100%}
+.medallion {display:inline-block;color:#ffc859;line-height:23px;min-width:23px;border-radius:5px;margin-right:7px;background:var(--ink);text-align:center}
+.medallion.grain {color:#abe374}.medallion.industry {color:#78d7ff}.medallion.rail {color:#f88e5e}.medallion.livable {color:#53e5bf}.medallion.builder {color:#d5aaff}
+#monument {margin-bottom:9px;background:#ffdf8b}
+@media(max-width:850px){.honor-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .bank-grid,.honor-grid {grid-template-columns:1fr;gap:10px}
+  .world-banner {padding:12px;gap:8px;font-size:13px}
+  .world-banner h2 {font-size:19px}.world-banner small {font-size:12px}
+  #atlas-panel>.tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+  #atlas-panel>.tabs button {padding:8px 1px;font-size:12px}
+  .world-entry>small {flex-basis:100%}
+  .world-entry button {font-size:13px;min-height:36px;padding:4px 9px}
+}

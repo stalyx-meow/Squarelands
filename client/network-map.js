@@ -95,19 +95,24 @@ export function drawMissions(g,state,view,preview,english) {
     if(active(city))ring(x,y,r+5);
     g.strokeStyle=mint;g.lineWidth=2;g.strokeRect(x-r,y-r,r*2,r*2);
   }
-  for (const camp of targets) {
+  const contested=(state.war?.matches||[]).filter(m=>m.status==='active'||m.status==='preparing'||m.payments);
+  for (const camp of [...targets,...contested.map(m=>m.target)]) {
     const [x,y]=xy(camp);
     if(!visible(x,y))continue;
-    if(active(camp))ring(x,y,r+5);
+    const match=contested.find(m=>m.target.id===camp.id);
+    if(active(camp)||match)ring(x,y,r+5);
     g.save();g.translate(Math.round(x),Math.round(y));g.scale(r/10,r/10);
     // Sandstone watchtower, red banner and dark gate.
     g.fillStyle=ink;g.fillRect(-9,-6,18,15);g.fillRect(-1,-13,2,9);
-    g.fillStyle='#ff784b';g.fillRect(1,-13,8,4);
+    g.fillStyle=match?.payments?mint:'#ff784b';g.fillRect(1,-13,8,4);
+    if (match&&!match.payments) {g.fillStyle=mint;g.fillRect(-9,-13,8,4);}
     g.fillStyle='#ffca7b';g.fillRect(-7,-2,14,9);
     for (const i of [-7,-1,5])g.fillRect(i,-5,3,4);
     g.fillStyle='#ac5239';g.fillRect(-7,0,14,2);g.fillRect(5,2,2,5);
     g.fillStyle=ink;g.fillRect(-2,3,4,5);g.restore();
-    label(x,y+r+16,(english?camp.nameEn:camp.name)+' · '+camp.power,'#ffd49a',active(camp));
+    const suffix=match?.payments?match.sides.find(s=>s.allianceId===match.winner)?.name:
+      match?(match.status==='active'?(english?'Battle':'争夺中'):(english?'Staging':'集结中')):camp.power;
+    label(x,y+r+16,(english?camp.nameEn:camp.name)+' · '+suffix,match?gold:'#ffd49a',active(camp)||!!match);
   }
   const groups=new Map();
   for (const c of corps) {

@@ -1,6 +1,7 @@
 import { TRACK } from '../shared/rail.js';
 import { Heap, transitPolicy } from './routing.js';
 import { railFee, usedSlots } from './rail.js';
+import { allianceOf, treaty } from '../shared/politics.js';
 
 const key = (x,y) => x+','+y;
 const at = p => key(p.x,p.y);
@@ -24,6 +25,24 @@ export function railRoute(game, from, to, starts, ends, stations, diagnostics, p
   const serviced = new Map(), transfers = new Map(), stops = new Set();
   let busy = false, denied = false;
 
+  // A completed line joins the two station groups, including intermediate
+  // interchanges. Both terminals still require service and a free track slot.
+  const links = new Map();
+  for (const p of state.league?.projects||[]) {
+    if(p.status!=='complete'||p.type!=='rail')continue;
+    const owner=state.alliances.find(a=>a.id===p.allianceId);
+    const start=cities.get(p.cityId), end=cities.get(p.to);
+    if(!start || !end || !owner?.members.includes(start.owner) || !owner.members.includes(end.owner))continue;
+    if([...endpoints].some(id=>!owner.members.includes(id)&&!treaty(state,owner,allianceOf(state,id),'transit')))continue;
+    for(const a of stations(start))for(const b of stations(end)){
+      const length=Math.hypot(a.x-b.x,a.y-b.y)*(p.route==='tunnel'?1:1.5);
+      for(const [u,v] of [[a,b],[b,a]]){
+        if(!links.has(at(u)))links.set(at(u),[]);
+        links.get(at(u)).push({v,length});
+      }
+    }
+  }
+
   function terms(city) {
     if (!serviced.has(city.id)) {
       const policy = transitPolicy(city, from, to, state);
@@ -33,13 +52,13 @@ export function railRoute(game, from, to, starts, ends, stations, diagnostics, p
     }
     return serviced.get(city.id);
   }
-  function visit(x, y, time, prev, transfer = false) {
+  function visit(x, y, time, prev, transfer = false, corridor = 0) {
     const k = key(x,y), track = state.rails[k];
     if (!track || (times.get(k) ?? Infinity) <= time) return;
     const city = cities.get(state.claims[k]);
     if (city ? !terms(city).allowed : !endpoints.has(track.owner)) return;
     if ((used.get(k) || 0) >= (track.level || 1)) { busy = true; return; }
-    previous.set(k, {x,y,prev,transfer});
+    previous.set(k, {x,y,prev,transfer,corridor});
     times.set(k,time);
     queue.push([time,k]);
   }
@@ -57,6 +76,7 @@ export function railRoute(game, from, to, starts, ends, stations, diagnostics, p
       const edge = TRACK[Math.min(level, n.level || 1)];
       visit(xx,yy,time + transport.railSeconds*edge.time,k);
     }
+    for (const {v,length} of links.get(k)||[]) visit(v.x,v.y,time+transport.railSeconds*length*.6,k,false,length);
     const city = cities.get(state.claims[k]);
     if (!city || city.id === from.id || city.id === to.id) continue;
     if (!transfers.has(city.id)) {
@@ -77,12 +97,15 @@ export function railRoute(game, from, to, starts, ends, stations, diagnostics, p
     return;
   }
   const path = [], tolls = {}, service = {}, hubs = [];
-  let weighted = 0, loadFactor = Infinity;
+  let weighted = 0, distance = 0, loadFactor = Infinity;
   for (let k=goal; k; ) {
-    const {x,y,prev,transfer} = previous.get(k);
+    const {x,y,prev,transfer,corridor} = previous.get(k);
     const level = state.rails[k].level || 1;
     loadFactor = Math.min(loadFactor,TRACK[level].load);
-    if (prev) weighted += transfer ? 1 : TRACK[Math.min(level,state.rails[prev].level || 1)].fare;
+    if (prev) {
+      weighted += corridor ? corridor*.6 : transfer ? 1 : TRACK[Math.min(level,state.rails[prev].level || 1)].fare;
+      distance+=corridor||1;
+    }
     const city = cities.get(state.claims[k]);
     if (city && !endpoints.has(city.owner)) {
       tolls[city.id] = terms(city).tariff;
@@ -94,7 +117,6 @@ export function railRoute(game, from, to, starts, ends, stations, diagnostics, p
   }
   path.reverse();
   hubs.reverse();
-  const distance = path.length-1;
   return {
     mode:'rail',path,distance,tolls,service,hubs,loadFactor,
     serviceFee:Object.values(service).reduce((total,n) => total+n,0),

@@ -16,9 +16,9 @@ export function installCargo(ui) {
     const done = sh.status === 'arrived';
     const percent = done ? 100 : Math.max(0, Math.min(100,(now()-sh.departAt)/(sh.arriveAt-sh.departAt)*100));
     const items = Object.entries(sh.cargo || {[sh.resource]:sh.amount});
-    const mode = {rail:t('铁路','Rail'),air:t('航空','Air'),road:t('普通运输','Road')};
+    const mode = {rail:t('铁路','Rail'),air:t('航空','Air'),sea:t('海运','Sea'),road:t('普通运输','Road')};
     const seconds = Math.max(0,Math.ceil((sh.arriveAt-now())/1000));
-    const route = sh.fallbackReasons && ['rail','air'].map(key => (sh.fallbackReasons[key]||[]).map(r=>escape(r[t('zh','en')])).join(' · ')).filter(Boolean).join(' · ');
+    const route = sh.fallbackReasons && ['rail','air','sea'].map(key => (sh.fallbackReasons[key]||[]).map(r=>escape(r[t('zh','en')])).join(' · ')).filter(Boolean).join(' · ');
     return `<article class="shipment"><h3>${escape(cityBy(sh.from)?.name ?? sh.fromName)} → ${escape(cityBy(sh.to)?.name ?? sh.toName)} <span class="tag">${done?t('已抵达','Arrived'):seconds+t(' 秒','s')}</span></h3>
       <div class="shipment-load">${items.map(([key,n])=>{
         const received = sh.receipts?.[key] ?? sh.received;
@@ -52,9 +52,10 @@ export function installCargo(ui) {
       try {
         const {result} = await api('/api/action',{action:'quoteCargo',cityId:city.id,to,cargo});
         if (!form.isConnected || version !== revision) return;
-        const types = {road:t('普通','Road'),rail:t('铁路','Rail'),air:t('航空','Air')};
+        const types = {road:t('普通','Road'),rail:t('铁路','Rail'),air:t('航空','Air'),sea:t('海运','Sea')};
         preview.insertAdjacentHTML('beforeend',Object.entries(types).map(([mode,label])=>{
           const route=result.routes.find(v=>v.mode===mode), problems=result.diagnostics[mode]||[];
+          if(mode==='sea' && !route && !problems.length)return '';
           const details=route ? `${route.distance} ${t('格','tiles')} · ${route.seconds} s · ${route.workers} ${t('人','crew')} · ${breakdown(route)}${route.fuel?` · ${t('每端耗油','Fuel/end')} ${route.fuel}`:''}${via(route)?` · ${t('途经','Via')} ${via(route)}`:''}` : '';
           return `<div class="cargo-quote ${route?.selected?'chosen':''}"><b>${label}${route?.selected?' ✓':''}</b><span>${details}${problems.length?' '+problems.map(v=>escape(v[t('zh','en')])).join(' · '):''}</span></div>`;
         }).join(''));

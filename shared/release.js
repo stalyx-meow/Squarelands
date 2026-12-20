@@ -1,17 +1,17 @@
-export const VERSION = '2.4.0';
+export const VERSION = '3.0.0';
 export const RELEASE_NOTES = {
   zh: [
-    '在「运输 → 固定班次」选择两座自有城市的火车站，按装载顺序添加货物，设置发车间隔、最低载量和费用上限。断轨或运力不足时可转公路。',
-    '在「铁路运营」升级双轨、电气化和高速铁路，选择公开收费或按申请通行。「跨境通行」可协商价格，交通图层显示列车、流向和换乘枢纽。',
-    '新世界和旧存档默认和平。root 可在「世界管理」开启合作世界，开放兵营、军械厂和军团指挥。玩家之间无法互攻。',
-    '在「军团」预览征兵对生产的影响。为整支军团设置预算与撤退条件，在地图上挑战中立据点、驻防或邀请伙伴一起护送商队。',
-    '独立人机可铺轨、开行班次和承运护送补给。经济托管不调兵。离开后可在离线报告查看任务损耗和收益。'
+    '联盟可共同管理金库、投票建设六种奇观、签订外交协议和竞标订单。在地图上点选地标，回看建设者与投入。',
+    '有限战争默认关闭。root 开启合作与战争后，双方可约定预算和目标据点。军团单独授权，玩家城市始终受保护。',
+    '在「世界 → 季节与民生」查看阶层、事件预告和采购订单，调整税率、教育、环保与迁移政策。',
+    '银行提供升级贷款、联盟工程债券和跨玩家投资。分红来自工业品销售、铁路和港口服务收入。',
+    '每 30 个模拟日评选六项荣誉。城市与资产跨季保留，获奖称号可佩戴。世界历史记录建城、通车、贸易和战事。'
   ],
   en: [
-    'Open Logistics → Timetable to link two of your stations. Set cargo priority, interval, minimum load and a fee limit. Road freight can cover rail outages.',
-    'Use Rail operations to upgrade to double, electrified and high-speed track. Set public fees or negotiate permits under Transit rights. The Transit layer shows trains, cargo flow and hubs.',
-    'New and upgraded worlds start in peace. Root can enable co-op under Admin to open barracks, armories and corps command. Player attacks are disabled.',
-    'Preview labor and production changes before recruiting. Set a budget and withdrawal rules, then deploy a corps to a neutral outpost, guard a city or invite a caravan supplier.',
-    'Independent AI factions can lay track, run scheduled trains and deliver escort supplies. City stewards cannot command troops. Check While away for mission losses and earnings.'
+    'Manage an alliance treasury, vote on six wonders, negotiate treaties and bid on orders. Select a landmark to revisit its builders and contributions.',
+    'Limited wars are off by default. With co-op and wars enabled by root, both sides approve an outpost and budget. Each corps needs consent. Cities stay protected.',
+    'Open World to check demographics, seasonal forecasts and purchase orders. Set tax, education, environmental and migration policies.',
+    'Finance upgrades, subscribe to alliance bonds or earn a share of factory sales, rail fees and port revenue.',
+    'Six titles are awarded every 30 simulation days. Cities and assets carry over. Equip a title or revisit settlements, railways, trade hubs and conflicts in History.'
   ]
 };

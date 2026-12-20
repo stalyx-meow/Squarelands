@@ -1,4 +1,5 @@
 import { ESCORT_CARGO } from '/shared/military.js';
+import { warLease } from '/shared/war.js';
 
 // A map draft is local. Only the confirm button can send a militaryOrder.
 export function installOrders(ui) {
@@ -8,6 +9,7 @@ export function installOrders(ui) {
   const panel=$('#military-plan');
   let plan=null, lastMarkup;
   const active=()=>!!plan;
+  const free=c=>c?.status==='idle' && !warLease(getState(),c.id);
   const targets=kind=>kind==='guard'?ownCities().filter(c=>!c.readyAt&&!c.salePrice):state().targets;
   function cancel() {
     if(!plan) return;
@@ -25,20 +27,20 @@ export function installOrders(ui) {
   function choices(corps,kind,target) {
     openDialog(`<section class="mil-dialog" data-no-i18n><h2>${t('选择军团','Select corps')}</h2>
       ${target?`<p>${targetName(target)} ${position(target)}</p>`:''}
-      ${corps.map(c=>`<button class="mil-choice outline" data-mil-choose="${c.id}" ${c.status!=='idle'?'disabled':''}>
-        <strong>${esc(c.name)}</strong><span>${esc(cityBy(c.cityId)?.name)} · ${c.count} / ${c.capacity} · ${status(c)}</span></button>`).join('')}
+      ${corps.map(c=>`<button class="mil-choice outline" data-mil-choose="${c.id}" ${!free(c)?'disabled':''}>
+        <strong>${esc(c.name)}</strong><span>${esc(cityBy(c.cityId)?.name)} · ${c.count} / ${c.capacity} · ${warLease(getState(),c.id)?t('已授权参战','Pledged'):status(c)}</span></button>`).join('')}
       ${!corps.length?`<p>${t('需要一支待命军团。可到军团页招募，或等待现有军团返回。','An idle corps is required. Recruit a corps or wait for one to return.')}</p>`:''}
       <button class="outline full spaced" id="mil-go-roster">${t('前往我的军团','Go to my corps')}</button></section>`);
     $('#mil-go-roster').onclick=()=>{closeDialog();ui.roster();};
     for(const b of document.querySelectorAll('[data-mil-choose]')) b.onclick=()=>{
       closeDialog();
       const c=corpsBy(b.dataset.milChoose);
-      if (c?.status==='idle') start(c,kind,target);
+      if (free(c)) start(c,kind,target);
       else ui.roster();
     };
   }
   function choose(kind,target) {
-    const idle=state().corps.filter(c=>c.status==='idle');
+    const idle=state().corps.filter(free);
     if (idle.length===1) start(idle[0],kind,target);
     else choices(idle,kind,target);
   }
@@ -54,14 +56,14 @@ export function installOrders(ui) {
       return true;
     }
     const corps=state().corps.filter(at);
-    if(corps.length===1 && corps[0].status==='idle') start(corps[0]);
+    if(corps.length===1 && free(corps[0])) start(corps[0]);
     else if(corps.length) choices(corps);
     else if(camp) choose('attack',camp);
     else return false;
     return true;
   }
   function start(c,kind='attack',target) {
-    if (!c||c.status!=='idle') return;
+    if (!free(c)) return;
     focus(c);
     plan={corpsId:c.id,kind};
     panel.hidden=false;
@@ -69,7 +71,7 @@ export function installOrders(ui) {
   }
   async function preview(kind,target) {
     const c=corpsBy(plan.corpsId);
-    if (!c||c.status!=='idle') return cancel();
+    if (!free(c)) return cancel();
     const dest=target || targets(kind)[0];
     const draft=plan={corpsId:c.id,kind,targetId:dest?.id};
     map.drawMilitary(null);
@@ -118,7 +120,7 @@ export function installOrders(ui) {
   function render(tab) {
     if (!plan) return;
     const c=corpsBy(plan.corpsId);
-    if(tab!=='world' || !map.militaryActive() || c?.status!=='idle') return cancel();
+    if(tab!=='world' || !map.militaryActive() || !free(c)) return cancel();
     const {kind,targetId,q}=plan;
     const options=targets(kind);
     const kinds=[['attack',t('挑战据点','Outpost')],['escort',t('护送','Escort')],['guard',t('驻防','Guard')]];

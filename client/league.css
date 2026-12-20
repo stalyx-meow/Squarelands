@@ -1,0 +1,44 @@
+/* Alliance ledger and the project picker share space with the existing panels. */
+.lg :is(.lg-title,.lg-actions,.lg-heading), #league-form .lg-heading, .lg-catalog .lg-heading, .lg-balance {
+  display:flex; align-items:center; flex-wrap:wrap; gap:9px;
+}
+.lg-title,.lg-balance { justify-content:space-between; }
+.lg :is(.lg-title,.lg-heading) h3,.lg-catalog .lg-heading h3,#league-form .lg-heading h3 { margin:0; }
+.lg-heading { min-width:0; }
+.lg-art { width:50px; height:50px; flex:none; border-radius:8px; }
+.lg .lg-actions:not(:empty) { margin-block:10px 4px; }
+.lg-balance { border:2px solid var(--ink); padding:18px 20px; color:#fdf9e5; background:#234f52; border-radius:9px; box-shadow:inset 0 -4px #173d42; }
+.lg-balance strong { display:block; font-size:27px; line-height:1.3; color:#ffda70; }
+.lg-rows { list-style:none; margin:8px 0; padding:0; }
+.lg-rows li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line); font-size:14px; }
+.lg-rows small { display:block; color:var(--muted); font-size:13px; }
+.lg-rows .lg-value { text-align:end; flex:none; }
+.lg-work progress { display:block; width:100%; height:13px; accent-color:var(--accent); }
+.lg-gaps { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
+.lg-gaps span { background:#f2e5c2; padding:4px 8px; font-size:13px; font-weight:600; border-radius:5px; }
+.lg-gaps .funded { background:#d4e8c9; color:#1d593b; }
+.lg-notice,.lg-estimate { font-size:14px; padding:10px 12px; background:#f6ebca; border-radius:6px; }
+.lg-notice { border-inline-start:3px solid #c08d42; }
+#dialog:has(.lg-catalog) { width:min(830px,94vw); }
+#dialog:has(#league-form,.lg-breakdown) { width:min(570px,94vw); }
+.lg-catalog > div,.lg-choices { display:grid; gap:12px; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:18px; }
+.lg-catalog button.outline { display:grid; gap:10px; align-content:start; grid-template-rows:auto 1fr auto; padding:14px; text-align:start; }
+.lg-catalog small { font-size:14px; font-weight:500; line-height:1.55; align-self:start; color:#57616c; }
+.lg-catalog strong,.lg-title > strong { color:var(--accent); font-size:14px; }
+.lg-choices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.lg-choices label { border:2px solid var(--line); border-radius:8px; padding:10px; cursor:pointer; }
+.lg-choices label:has(:checked) { border-color:var(--accent); background:#f5ffea; }
+#league-form .lg-choices input { display:inline; box-shadow:none; margin:0 8px 0 0; width:16px; height:16px; min-height:0; vertical-align:middle; accent-color:var(--accent); }
+#league-form .lg-choices p { margin:0; padding:0; background:none; font-weight:500; }
+@media(max-width:740px) {
+  .lg-catalog > div { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lg .tabs button { padding:9px 8px; flex:1 0 auto; }
+}
+@media(max-width:500px) {
+  .lg-catalog > div,.lg-choices { grid-template-columns:minmax(0,1fr); }
+  .lg-catalog button.outline { gap:5px; }
+  .lg .tabs { gap:2px; }
+  .lg .tabs button { padding:9px 5px; font-size:13px; }
+  .lg .lg-actions > button { flex:1 0 auto; max-width:100%; }
+  .lg-art { width:42px; height:42px; }
+}

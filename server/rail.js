@@ -5,6 +5,7 @@ import { TRACK, trackCost, MAX_RAIL_ITEMS, MAX_RAIL_FEE, MIN_INTERVAL, MAX_INTER
 import { commitDispatch, previewDispatch } from './cargo.js';
 import { botLoadLimit } from './bot-rail.js';
 import { techIds } from './research.js';
+import { allianceOf, treaty } from '../shared/politics.js';
 
 const fail = message => { throw new Error(message); };
 const integer = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
@@ -37,8 +38,8 @@ export function railFee(state, city, owners) {
   for (const owner of owners) {
     const pass = state.railway.agreements.find(a => a.cityId === city.id && a.operator === city.owner &&
       a.player === owner && a.approved);
-    if (!pass) return null;
-    price = Math.max(price,pass.fee);
+    if (!pass && !treaty(state,allianceOf(state,city.owner),allianceOf(state,owner),'transit')) return null;
+    price = Math.max(price,pass?.fee??fee);
   }
   return price;
 }
@@ -66,7 +67,7 @@ export function validateRail(game, quote) {
 
 export function settleRail(game, quote) {
   for (const [cityId, fee] of Object.entries(quote.service || {})) {
-    if (fee) game.credit(game.state.cities.find(c => c.id === cityId), 'money', fee, 'railService');
+    if (fee) game.credit(game.state.cities.find(c => c.id === cityId), 'money', fee, quote.mode==='sea'?'portService':'railService');
   }
 }
 

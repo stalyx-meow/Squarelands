@@ -1,0 +1,116 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Game,createState} from '../server/game.js';
+import {tickSeasons,registerCarriers,recordArrival,recordContract} from '../server/seasons.js';
+import {economyView} from '../server/economy.js';
+import {controlClock,restartClock} from '../server/clock.js';
+import {SEASON_MS} from '../shared/seasons.js';
+const [a,b,d,z]=['North','South','Bridge','East'].map((id,i)=>({id,username:id,role:i?'player':'root'}));
+const reload=g=>new Game(JSON.parse(JSON.stringify(g.state)));
+function world(){
+  const s=createState(9);s.lastTick=2_000_000_000_000;
+  const g=new Game(s);
+  for(const tile of g.state.world.tiles)tile.terrain='plain';
+  const [A,B,D,Z]=[a,b,d,z].map((u,i)=>{
+    const c=g.city(u,g.found(u,{x:5+i*7,y:10,name:u.id}));
+    Object.assign(c,{population:100,readyAt:null,autoSupply:false,comfort:80,efficiency:1});
+    Object.assign(c.stock,{money:2000,food:70,steel:0});return c;
+  });
+  return {g,A,B,D,Z,s:s.seasons};
+}
+function sell(g,from,to,n=8){
+  const offerId=g.action({id:from.owner},'offer',{cityId:from.id,kind:'spot',resource:'food',amount:n,price:2});
+  g.action({id:to.owner},'buyOffer',{cityId:to.id,offerId});
+}
+const count=(g,k,id)=>g.view(a).seasons.boards[k].find(row=>row.owner===id)?.value||0;
+test('trade dependence follows deliveries while contract reputation belongs to the buyer',()=>{
+  const {g,A,B,D}=world();
+  sell(g,A,B,6);sell(g,A,D,2);
+  g.tick(g.state.lastTick+90000);
+  for(let i=0;i<3;i++)recordContract(g,{sellerOwner:a.id,buyerOwner:b.id},'default');
+  const h=reload(g);
+  const seller=h.view(a).league.contacts.find(v=>v.other===b.id);
+  assert.equal(seller.dependence,75);
+  assert.equal(seller.defaults,0);
+  const [buyer]=h.view(b).league.contacts;
+  assert.equal(buyer.defaults,3);
+  assert.ok(buyer.trust<30);
+  assert.equal(h.view(d).league.contacts[0].defaults,0);
+  assert.deepEqual(h.view(z).league.contacts,[]);
+});
+test('only settled first deliveries score, including after a restart, reversing the trade and splitting shipments',()=>{
+  const {g,A,B,D,Z}=world();
+  sell(g,A,B);assert.equal(count(g,'grain',a.id),0);
+  g.tick(g.state.lastTick+60000);
+  assert.equal(count(g,'grain',a.id),8);
+  const h=reload(g);
+  sell(h,A,B,5);sell(h,B,A,15);
+  h.tick(h.state.lastTick+60000);
+  assert.equal(count(h,'grain',a.id),8);
+  assert.equal(count(h,'grain',b.id),0);
+  assert.equal(count(h,'commerce',a.id),1);
+  sell(h,A,D,1);sell(h,A,Z,1);h.tick(h.state.lastTick+90000);
+  assert.equal(count(h,'grain',a.id),10);
+  assert.equal(count(h,'commerce',a.id),3);
+  assert.equal(h.view(b).seasons.history.filter(e=>e.kind==='hub').length,1);
+  for(const status of ['full','default'])recordContract(h,{sellerOwner:a.id,buyerOwner:b.id},status);
+  assert.equal(count(h,'commerce',a.id),1.5);
+});
+test('third-party rail credit waits for actual receipt. Neither the sender nor a transfer earns transit points',()=>{
+  const {g,A,B,D}=world(),sh={id:'car',from:A.id,to:B.id,resource:'iron',offerId:'test',received:3};
+  registerCarriers(g,sh,{mode:'rail',service:{[A.id]:2,[D.id]:2}});
+  const h=reload(g);
+  assert.equal(count(h,'rail',d.id),0);
+  recordArrival(h,sh,B);recordArrival(h,sh,B);
+  assert.equal(count(h,'rail',d.id),3);
+  assert.equal(count(h,'rail',a.id),0);
+  assert.deepEqual(h.state.seasons.carriers,{});
+  assert.ok(!Object.hasOwn(h.view(b).seasons,'links'));
+});
+test('season transition keeps cash, equipment, badges, milestones and the public timeline without a second settlement',()=>{
+  const {g,A,s}=world();
+  assert.equal(s.endAt-s.startAt,SEASON_MS);
+  assert.equal(s.goal,null);
+  assert.throws(()=>g.action(b,'seasonGoal',{goal:'industry'}));
+  g.action(a,'seasonGoal',{goal:'industry'});
+  g.action(a,'allianceCreate',{name:'First Union'});
+  const prior=economyView(g,a,Date.now());
+  assert.ok(!prior.report);
+  g.credit(A,'steel',12,'output');g.credit(A,'steel',2000,'delivery');g.credit(A,'steel',4,'output');
+  assert.equal(count(g,'industry',a.id),12);
+  assert.throws(()=>g.action(b,'seasonWear',{badge:'industry'}));
+  s.endAt=g.now()+90000;
+  const cities=structuredClone(g.state.cities);
+  tickSeasons(g,s.endAt,90);
+  assert.deepEqual(g.state.cities,cities);
+  assert.equal(s.archives.length,1);
+  assert.equal(s.archives[0].achievements[a.id],1);
+  assert.equal(s.archives[0].awards.livable.length,4);
+  assert.equal(s.archives[0].awards.industry[0].owner,a.id);
+  g.action(a,'seasonWear',{badge:'industry'});
+  const h=reload(g);
+  tickSeasons(h,h.now()+90000,0);
+  const published=h.view(b).seasons;
+  assert.equal(published.archives.length,1);assert.equal(published.number,2);
+  assert.equal(published.badges[a.id],'industry');
+  assert.equal(published.history.filter(e=>e.kind==='city').length,4);
+  assert.equal(published.history.find(e=>e.kind==='alliance').x,A.x);
+  assert.equal(published.history.filter(e=>e.kind==='season').length,1);
+  assert.equal(h.city(a,A.id).stock.money,cities[0].stock.money);
+  assert.equal(economyView(h,a,Date.now()+80000).report.seasons.results[0].stage,1);
+});
+test('simulation pause and server downtime grant no season time, history pagination only exposes public facts',()=>{
+  const {g,s}=world();
+  const end=s.endAt;
+  controlClock(g,a,{op:'pause',value:true},g.state.lastTick);
+  const h=reload(g);
+  restartClock(h.state,h.state.lastTick+SEASON_MS*2);
+  assert.equal(h.view(a).seasons.endAt,end);
+  assert.equal(h.now(),s.startAt);
+  for(let i=0;i<40;i++)h.chronicle('milestone',{name:`test ${i}`,stock:{money:5}});
+  const feed=h.view(b).seasons.history;
+  const tail=h.coreAction(b,'seasonHistory',{before:feed.at(-1).id});
+  assert.equal(tail.length,14);
+  assert.equal(tail[0].name,'test 9');
+  assert.equal(tail[0].stock,undefined);
+});

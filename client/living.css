@@ -1,0 +1,47 @@
+.living-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:14px}
+.living-bulletin,.living-census {background:#fffdf3;border:1px solid #cfba8d;border-radius:9px;overflow:hidden;box-shadow:0 2px #ccad762b}
+.living-season {display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #cfba8d}
+.living-season>div {padding:12px 0 12px 16px;display:grid;gap:3px;font-size:13px}
+.living-season b {font-size:18px}
+.living-scene {width:46%;align-self:end;flex:none;display:block}
+.living-body {padding:16px}
+.living-note,.living-preview {font-size:13px;line-height:1.55;color:var(--muted)}
+.living-count,.living-class b,.living-policies b,.living-preview b {color:var(--accent);font-size:14px}
+.living-order,.living-entry {border-top:1px dashed var(--line);padding:10px 0;font-size:14px}
+.living-order {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.living-order>span {flex:1 0 auto;text-align:right;color:var(--muted)}
+.living-order .outline {padding-inline:10px;min-height:36px}
+.living-list {margin-top:14px}
+.living-preview {border-left:3px solid #5d987b;background:#eaf2de;padding:9px 12px;margin-top:14px}
+.living-chart {display:flex;overflow:hidden;height:10px;margin:12px 0 6px;border-radius:4px;background:#f0e5c9}
+.living-class {padding:7px 0}
+.living-class i {display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px}
+.living-general {background:#7198be}
+.living-skilled {background:#dd8534}
+.living-commercial {background:#359474}
+.living-academic {background:#9561ad}
+.living-policies {border-top:1px solid var(--line);padding-top:12px;display:flex;gap:4px 16px;flex-wrap:wrap;font-size:13px;margin-top:8px}
+.living-records {padding:0 6px}
+.living-records h3 {margin-bottom:8px}
+.living-entry .outline {margin-top:6px}
+#dialog:has(#living-policy-form) {width:min(540px,94vw)}
+#living-policy-form fieldset {margin:0 0 13px;border:none;padding:0;min-width:0}
+#living-policy-form legend {padding:0;font-weight:750}
+.living-options {display:flex;gap:6px;margin:5px 0}
+#dialog .living-options label {flex:1;position:relative;display:grid;cursor:pointer}
+#dialog .living-options input {position:absolute;width:1px;height:1px;min-height:0;opacity:0}
+.living-options span {display:grid;place-items:center;text-align:center;border:1px solid #b29a6c;background:#fffdf4;border-radius:6px;padding:6px 3px;min-height:39px}
+.living-options input:checked+span {color:#fff;background:var(--accent);border-color:var(--accent)}
+.living-options input:focus-visible+span {outline:3px solid #1777ad;outline-offset:2px}
+@media (hover:hover){.living-options label:hover span {box-shadow:0 0 0 1px var(--ink)}}
+@media (max-width:800px){
+  .living-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+  .living-scene {max-width:175px}
+  .living-body {padding:12px}
+  .living-order {gap:6px;font-size:13px}
+  .living-order .trade-item {gap:4px}
+  .living-order>span {flex:1 1 90px}
+  .living-grid h2 {font-size:17px}
+  .living-records {padding:0}
+  #living-policy {padding-inline:10px}
+}

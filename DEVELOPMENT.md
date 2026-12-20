@@ -18,6 +18,10 @@
 | `server/settings.js` | 世界参数的默认值、范围与关联校验 |
 | `server/rail.js`、`rail-route.js`、`bot-rail.js` | 轨道等级、班次、通行许可、运输报价、独立人机线路规划 |
 | `server/military*.js`、`shared/military.js` | 合作世界、任务结算、军需运单、征兵和补充公式 |
+| `server/league*.js`、`server/relations.js` | 金库、投票、奇观、联合研究、协议、竞标与伙伴记录 |
+| `server/war*.js`、`shared/war.js` | 双方签署、单独授权、战斗、撤军、冷却与据点收益 |
+| `server/living.js`、`server/seasons.js`、`server/finance.js` | 人口普查、季节事件、荣誉、世界历史、贷款与投资 |
+| `client/world.js`、`client/bank.js` | 世界纪事、地标回看、银行与投资界面 |
 | `server/state.js` | 存档版本、迁移与库存校验 |
 | `server/routing.js` | 最小堆寻路与玩家通行覆盖 |
 | `shared/money.js` | 整数分计价与锁定结算金额 |
@@ -56,6 +60,8 @@ npm start
 | `ROOT_PASSWORD` | 首次随机生成 | 仅首次创建 root 生效，随机密码打印在终端 |
 | `TRUSTED_PROXIES` | 空 | 逗号分隔的可信代理 IP/CIDR；仅信任这些来源转发的客户端 IP |
 | `COOKIE_SECURE` | 未开启 | 设置 `1` 后 Cookie 标为 Secure，供 HTTPS 反代使用 |
+
+从 2.4 首次升级至 3.0 时，以 SQLite 的 `VACUUM INTO` 创建 `backup-before-v300-时间.sqlite`，保留 schema 2 并设置 `livingVersion: 1`。仅初始化缺少的模块。季节与赛季基于已结算的模拟时间，战争准备、交战窗口和冷却使用现实时间。回退时先停服，恢复升级前的完整数据库。
 
 从 2.3 升级至 2.4 时，首次启动会在存档目录自动生成 `backup-before-v240-时间.sqlite`，保留 schema 2，新增 `continentVersion: 1`。仅第一次迁移生成备份。回退版本需停服并恢复配套的旧数据库。
 
@@ -118,6 +124,8 @@ npm test
 # 运行网页测试需要 Google Chrome
 npm run test:web
 ```
+
+`npm run review` 启动一个独立的 3.0 演示世界。`npm run test:web` 会再运行 `scripts/review30.mjs --check`，在临时库验证 2.5 与 3.0 的中英文桌面和手机界面。可设置 `SQUARELANDS_WEB_ROOT` 指向解压后的网页包，设置 `REVIEW_SHOTS` 指向已存在的截图目录。`test/migration30.test.js` 可通过 `SQUARELANDS_LEGACY_24_ROOT` 指定真实 2.4.0 源码目录。未指定时，在独立数据库中构造旧格式。
 
 `test/migration24.test.js` 默认从临时库模拟 2.3 数据，也可用 `SQUARELANDS_LEGACY_ROOT` 指向含 server、client、shared 和 package.json 的 2.3 源码目录，实际启动旧版创建测试世界。测试只使用新建的临时存档。网页联测包含双账号跨境换乘、撤销通行、合作护送与恢复和平。
 

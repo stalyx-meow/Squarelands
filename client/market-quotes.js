@@ -62,7 +62,7 @@ export function installQuotes(ui) {
   function quoteRow(row, index, selected) {
     const shop = row.kind==='shop', bid = row.kind==='bid';
     const source = cityBy(row.cityId);
-    const mode = {air:t('航空','Air'),rail:t('铁路','Rail'),road:t('普通','Road')};
+    const mode = {air:t('航空','Air'),sea:t('海运','Sea'),rail:t('铁路','Rail'),road:t('普通','Road')};
     const origin = shop ? t('官方商城','Official shop') : escape(source?.name);
     const carrier = shop ? t('即时交付','Instant') : `${mode[row.mode]||''} · ${row.seconds} s · ${row.workers} ${t('人','crew')}`;
     const priced = Number.isFinite(row.total);

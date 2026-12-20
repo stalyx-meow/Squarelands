@@ -4,7 +4,7 @@ import { logisticsControls, bindLogisticsControls } from '/client/city-logistics
 
 export function renderCity(c, panel, {
   state, escape, number, duration, now, productionText, upgradeDialog, demolishDialog, act,
-  features, drafts, language, locate, chooseBuild, showTab, section, changeSection, industry, research
+  features, drafts, language, locate, chooseBuild, showTab, section, changeSection, industry, research, openWorld
 }) {
   const en = language() === 'en';
   const t = (zh, english) => en ? english : zh;
@@ -59,7 +59,8 @@ export function renderCity(c, panel, {
       <div class="metrics" data-no-i18n>
         <article class="info-card"><h3>${t('居民与住房', 'Residents / housing')}</h3>
           <div class="value">${number(c.population)}<small> / ${number(housing)}</small></div>
-          <p>${t('舒适度', 'Comfort')} ${number(c.comfort)}% · ${growth}</p></article>
+          <p>${t('舒适度', 'Comfort')} ${number(c.comfort)}% · ${growth}</p>
+          <button id="city-living">${t('人口与政策','Population & policies')} ›</button></article>
         <article class="info-card"><h3>${t('生产效率', 'Efficiency')}</h3>
           <div class="value">${Math.round(c.efficiency * 100)}<small>%</small></div>
           <p>${t('劳动力', 'Workers')} ${c.workers} · ${t('教育', 'Education')} ${c.education.toFixed(1)}</p></article>
@@ -113,6 +114,7 @@ export function renderCity(c, panel, {
     if (data.section) return changeSection(data.section);
     if (button.id === 'cancel-pending') return act('cancelPending', {cityId:c.id});
     if (button.id === 'city-upgrade') return upgradeDialog(c);
+    if (button.id === 'city-living') return openWorld('living');
     if (button.id === 'choose-build') return chooseBuild();
     if (button.hasAttribute('data-warehouse')) return showTab('inventory');
     const id = data.upgrade || data.demolish || data.locate;

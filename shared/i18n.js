@@ -1,6 +1,7 @@
 /* Shared browser/Electron localization. Only display text changes; persisted user data never does. */
 (function(global){
 const entries={
+'世界':'World','世界纪事':'World almanac',
 '军用装备':'Equipment','军事':'Military','兵营':'Barracks','军械厂':'Armory','军团':'Corps','军团指挥':'Corps command','请先开启合作世界':'Enable co-op mode first',
 "铁路每批基础运费":"Base fee per rail shipment","航空每批基础运费":"Base fee per air shipment","铁路工人载货倍率":"Rail capacity multiplier per worker","航空工人载货倍率":"Air capacity multiplier per worker","铁路航空货量运费倍率":"Rail/air cargo fee multiplier",
 "当前城池":"Selected city","岗位":"Workers","等待中的操作":"Queued actions","使用默认 95% 阈值":"Using default 95% thresholds",

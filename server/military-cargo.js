@@ -1,7 +1,8 @@
 import { ESCORT_CARGO, equipmentCapacity, foodCapacity } from '../shared/military.js';
 import { RESOURCES } from '../shared/config.js';
-import { playerPolicy } from '../shared/politics.js';
+import { allianceOf, playerPolicy } from '../shared/politics.js';
 import { neutral } from './military-routes.js';
+import { WAR_PRICE, WAR_RATIONS, warActive } from '../shared/war.js';
 
 const fail = message => { throw new Error(message); };
 export const supplierReward = 160;
@@ -71,6 +72,24 @@ export function joinEscort(game, user, { corpsId, cityId, expectedFee, expectedS
 export function botMilitarySupply(game, user, city, now, budget=Infinity) {
   if (game.state.paused || !game.state.military.enabled || user.id !== city.owner || city.readyAt ||
       city.salePrice || !(budget >= 0)) return null;
+  // Only participating AI factions may fill one profitable war contract per
+  // match. This path is never used for civilian stewardship.
+  const faction=game.state.bots?.factions[user.id];
+  if (game.state.war?.enabled && game.state.bots?.enabled && faction?.trade && !faction.paused) {
+    const id=allianceOf(game.state,user.id)?.id;
+    const reserve=Math.max(city.supplyThresholds?.food||0,city.population*game.config.needs.food*4);
+    const margin=WAR_PRICE-WAR_RATIONS.food*game.config.prices.food;
+    if (id && city.stock.food-WAR_RATIONS.food>=reserve && margin>0) {
+      for (const m of game.state.war.matches) {
+        if (!warActive(m) || (game.settlementWallTime??game.state.lastTick)>=m.endAt) continue;
+        const side=m.sides.find(s=>s.allianceId===id);
+        if (!side || side.deliveries.some(d=>d.owner===user.id) || !neutral(game,m.target)) continue;
+        const limit=Math.min(budget,margin-0.01);
+        try { warSupply(game,city,m,side,{},true,limit); } catch { continue; }
+        return warSupply(game,city,m,side,{},false,limit);
+      }
+    }
+  }
   // Protect four civilian cycles and decline unprofitable routes.
   let value = 0;
   for (const [key,n] of Object.entries(ESCORT_CARGO)) {
@@ -123,6 +142,17 @@ export function remoteSupply(game, unit, home, now, budget) {
 export function settleMilitaryCargo(game, sh) {
   if (!sh.military) return false;
   if (sh.status !== 'transit') return true;
+  if (sh.warId) {
+    const m=game.state.war.matches.find(r=>r.id===sh.warId);
+    const side=m?.sides.find(s=>s.cityId===sh.to);
+    const from=game.state.cities.find(c=>c.id===sh.payer);
+    const to=game.state.cities.find(c=>c.id===sh.to);
+    if (side && warActive(m)) side.rations+=sh.amount;
+    else game.credit(to,'food',sh.amount,'escrow');
+    from.transportWorkers=Math.max(0,(from.transportWorkers||0)-sh.workers);
+    Object.assign(sh,{status:'arrived',received:sh.amount,receipts:{...sh.cargo}});
+    return true;
+  }
   const unit = game.state.military.corps.find(c => c.id === sh.corpsId && c.mission?.shipmentId === sh.id);
   const from = game.state.cities.find(c => c.id === sh.payer);
   if (!unit || !from) throw new Error('军需运单缺少来源或接收方 / Missing military consignment');
@@ -145,4 +175,28 @@ export function settleMilitaryCargo(game, sh) {
   delete m.supplyFrom;
   delete m.inbound;
   return true;
+}
+
+export function warSupply(game,from,match,side,p,preview,budget=Infinity) {
+  if (side.balance<WAR_PRICE || side.supplies+WAR_PRICE>side.supplyBudget)
+    fail('补给预算不足 / Supply budget exhausted');
+  const to=game.city({id:side.signer},side.cityId);
+  const local=from.id===to.id;
+  const quote=local?{mode:'local',workers:0,fee:0,seconds:0}:plan(game,from,to,WAR_RATIONS,budget).quote;
+  if (from.stock.food<WAR_RATIONS.food) fail('粮食不足 / Insufficient food');
+  const {mode,workers,fee,seconds}=quote;
+  const receipt={mode,workers,fee,seconds:Math.ceil(seconds),cargo:{...WAR_RATIONS},reward:WAR_PRICE};
+  if (preview) return receipt;
+  if (p.expectedFee!==undefined && (p.expectedFee!==fee || p.expectedMode!==mode)) fail('运费或路线已变化 / Freight or route changed');
+  if (!local) {
+    const trip=game.transport(from,to,'food',WAR_RATIONS.food,from,game.now(),{...quote,military:true,cargo:WAR_RATIONS});
+    Object.assign(trip,{military:true,warId:match.id,cargo:{...WAR_RATIONS}});
+    receipt.shipmentId=trip.id;
+  } else side.rations+=WAR_RATIONS.food;
+  game.pay(from,WAR_RATIONS,'military');
+  game.credit(from,'money',WAR_PRICE,'military');
+  side.balance-=WAR_PRICE;
+  side.supplies+=WAR_PRICE;
+  side.deliveries.push({owner:from.owner,city:from.name,at:game.now(),shipmentId:receipt.shipmentId});
+  return receipt;
 }

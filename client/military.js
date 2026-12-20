@@ -3,6 +3,8 @@ import { RESOURCES } from '/shared/config.js';
 import { paintBuildings } from './icons.js';
 import { resourceIcon } from './market.js';
 import { installOrders } from './military-orders.js';
+import { installWar } from './war.js';
+import { warActive, warLease } from '/shared/war.js';
 
 const fmt = n => Number(n ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const position = point => `(${point.x}, ${point.y})`;
@@ -23,7 +25,7 @@ export function installMilitary(ui) {
   const state = () => getState().military;
   const corpsBy = id => state().corps.find(c=>c.id===id);
   const targetName = point => esc(t(point.name,point.nameEn || point.name));
-  const missionName = kind => ({attack:t('挑战据点','Outpost raid'), guard:t('驻防','Garrison'), escort:t('护送商队','Escort')})[kind];
+  const missionName = kind => ({attack:t('挑战据点','Outpost raid'), guard:t('驻防','Garrison'), escort:t('护送商队','Escort'),war:t('据点争夺','Outpost campaign')})[kind];
   const status = c => ({idle:t('待命','Ready'), waiting:c.mission?.supplyAt?t('补给在途','In transit'):t('等待接单','Seeking partner'),
     march:t('行军中','Marching'), fight:t('交战中','In battle'), guard:t('驻防中','On watch'), return:t('返程中','Returning')})[c.status];
   const resources = goods => Object.entries(goods).map(([key,n])=>
@@ -55,7 +57,8 @@ export function installMilitary(ui) {
   function rosterStatus(c) {
     const m=c.mission;
     if (!m) return `<p>${t('每周期军费','Active cost / cycle')} ${upkeep(c.count)} / ${fmt(c.policy.budget)} · ${t('待命免军费','No idle upkeep')}</p>`;
-    const route = m.supplyAt ? t('补给抵达','Delivery')+' · '+secs(m.supplyAt) :
+    const route = m.kind==='war' ? t('军费由联盟承担，前往「联盟战争」查看战况。','Upkeep paid by the alliance. Open Wars for the battle report.') :
+      m.supplyAt ? t('补给抵达','Delivery')+' · '+secs(m.supplyAt) :
       c.status==='waiting' ? t('已发布护送邀请，等待另一位玩家送货。','A partner can now deliver the cargo.') :
       `${t('已用军费','Spent')} ${fmt(m.spent)} · ${t('下次结算','Next step')} ${secs(m.nextAt)}`;
     return `<div class="mil-mission">
@@ -70,6 +73,7 @@ export function installMilitary(ui) {
 
   function unit(c) {
     const idle=c.status==='idle', full=!Object.values(replenishmentCost(c)).some(Boolean);
+    const pledged=warLease(getState(),c.id);
     const stats = [
       [t('兵力','Troops'), c.count, c.capacity, c.policy.minStrength],
       [t('士气','Morale'), c.morale, 100, c.policy.minMorale],
@@ -86,11 +90,11 @@ export function installMilitary(ui) {
         <small>${t('随军粮食还可维持','Rations for')} ${Math.floor(c.food/foodPerCycle(c.count))} ${t('周期','cycles')}</small></div>
       ${rosterStatus(c)}
       <div class="mil-actions">
-        ${idle ? `<button class="primary" data-mil-order="${c.id}" ${disabled(busy())}>${t('下达任务','Plan mission')}</button>
+        ${idle ? `${pledged?`<button class="primary" data-mil-tab="war">${t('参战授权','War pledge')}</button>`:`<button class="primary" data-mil-order="${c.id}" ${disabled(busy())}>${t('下达任务','Plan mission')}</button>`}
         <button class="outline" data-mil-restock="${c.id}" ${disabled(busy()||full)}>${full?t('已满编','Full strength'):t('补充','Replenish')}</button>` :
         c.status!=='return'?`<button class="outline danger" data-mil-recall="${c.id}" ${disabled(busy())}>${c.status==='waiting'?t('取消护送','Cancel escort'):t('撤回军团','Recall')}</button>`:''}
         <button class="outline" data-mil-policy="${c.id}" ${disabled(busy())}>${t('方针','Policy')}</button>
-        ${idle?`<button class="danger" data-mil-disband="${c.id}" ${disabled(busy())}>${t('解散','Disband')}</button>`:''}
+        ${idle?`<button class="danger" data-mil-disband="${c.id}" ${disabled(busy()||pledged)}>${t('解散','Disband')}</button>`:''}
       </div></article>`;
   }
 
@@ -147,7 +151,7 @@ export function installMilitary(ui) {
 
   function escorts() {
     const {corps,escorts}=state();
-    const idle=corps.find(c=>c.status==='idle');
+    const idle=corps.find(c=>c.status==='idle' && !warLease(getState(),c.id));
     const waiting=corps.filter(c=>c.mission?.kind==='escort');
     return `<div class="row-between"><h3>${t('商队护送','Caravan escorts')}</h3>
       <button class="primary" id="mil-host-escort" ${disabled(busy())}>${t('发起护送','Invite partner')}</button></div>
@@ -327,7 +331,7 @@ export function installMilitary(ui) {
       <button type="submit" class="primary full" id="mil-confirm-delivery" disabled>${t('接单并发货','Accept & dispatch')}</button></form>`);
     const form=$('#mil-delivery');
     bindQuote(form,()=>({cityId:form.elements.cityId.value,corpsId:e.corpsId,missionId:e.missionId}),q=>`
-      ${row(t('运输方式','Route'),({road:t('普通运输','Road'),rail:t('铁路','Rail'),air:t('航空','Air')})[q.mode]+' · '+q.seconds+' s')}
+      ${row(t('运输方式','Route'),({road:t('普通运输','Road'),rail:t('铁路','Rail'),air:t('航空','Air'),sea:t('海运','Sea')})[q.mode]+' · '+q.seconds+' s')}
       ${row(t('运输工人','Crew'),q.workers)}
       ${row(t('运费 / 服务费 / 关税','Freight / service / tariffs'),[q.freight,q.serviceFee,q.tariffs].map(fmt).join(' / '))}
       ${row(t('费用合计','Total fees'),fmt(q.fee))}
@@ -371,6 +375,7 @@ export function installMilitary(ui) {
   }
   const orders=installOrders({...ui,t,reason,quote,send,focus,row,policy,targetName,status,position,corpsBy,state,cost,
     roster:()=>{section='corps';showTab('military');}});
+  const war=installWar({...ui,t,reason,send,focus,row,targetName,cost});
   function render(tab) {
     const m=state();
     if (!m?.enabled) {
@@ -386,12 +391,14 @@ export function installMilitary(ui) {
       ['supply',t('军需保障','Supplies'),supply],
       ['reports',t('任务战报','Reports'),reports]
     ];
+    if(getState().war?.enabled) pages.push(['war',t('联盟战争','Wars'),war.html]);
+    else if(section==='war')section='corps';
     const html=`<section data-no-i18n><div class="tabs">${pages.map(([key,label])=>
       `<button class="${section===key?'active':''}" data-mil-tab="${key}" aria-pressed="${section===key}">${label}</button>`).join('')}</div>
       ${busy()?`<p class="notice">${t('世界已暂停，任务与补给计时已冻结。','World paused. Mission and supply timers are frozen.')}</p>`:''}
-      ${current()||section==='reports'?pages.find(([id])=>id===section)[2]():
+      ${current()||section==='reports'||section==='war'?pages.find(([id])=>id===section)[2]():
         `<div class="mil-empty"><h3>${t('先建立第一座城市','Found your first city')}</h3>
-        <p>${t('合作世界仅开放中立据点与护送任务。你也可以只承担运输。','Co-op missions target neutral outposts only. You can also just deliver supplies.')}</p>
+        <p>${t('合作模式可挑战中立据点和护送商队。你也可以只承担运输。','Co-op includes neutral camps and caravan escorts. You can also just deliver supplies.')}</p>
         <button class="primary" data-mil-found>${t('前往建城','Found city')}</button></div>`}</section>`;
     if (html!==previous || !panel.childElementCount) {
       previous=html;
@@ -406,6 +413,7 @@ export function installMilitary(ui) {
     const b=event.target.closest('button');
     if(!b || b.disabled) return;
     const data=b.dataset;
+    if(data.war)return war.click(b);
     if (data.milTab) {
       section=data.milTab;
       render('military');
@@ -448,5 +456,16 @@ export function installMilitary(ui) {
     previous='';
     sending=false;
   }
-  return {render,reset,select:orders.select,active:orders.active,cancel:orders.dismiss};
+  function select(x,y) {
+    if (map.militaryActive() && !orders.active()) {
+      const match=getState()?.war?.matches.find(m=>(warActive(m)||m.payments) && m.target.x===x && m.target.y===y);
+      if (match) {
+        section='war';showTab('military');
+        $(`#war-${match.id}`)?.scrollIntoView({block:'nearest'});
+        return true;
+      }
+    }
+    return orders.select(x,y);
+  }
+  return {render,reset,select,active:orders.active,cancel:orders.dismiss};
 }

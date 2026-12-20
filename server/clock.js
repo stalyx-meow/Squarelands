@@ -67,9 +67,11 @@ export function advanceClock(game, wallTime, flush) {
       const elapsed = Math.min(clock.pendingMs, step);
       clock.pendingMs -= elapsed;
       clock.offsetMs += elapsed;
+      game.settlementWallTime = sample - clock.pendingMs / clock.scale;
       game.simulate(simulationTime(game), elapsed / 1000);
     }
   } finally {
+    delete game.settlementWallTime;
     game.stepping = false;
   }
 }

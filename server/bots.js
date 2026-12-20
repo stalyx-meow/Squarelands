@@ -1,3 +1,4 @@
+import {relation} from './relations.js';
 import { colonySupply, growthPlan, materialOrder, tradeQuote } from './bot-growth.js';
 import { railPlan } from './bot-rail.js';
 import { botMilitarySupply, militaryCityLocked } from './military.js';
@@ -32,6 +33,7 @@ function review(game, f) {
   const offers = s.offers.filter(o => o.owner === f.id && o.status === 'open');
   const contracts = s.contracts.filter(o => o.status === 'active' && (ids.has(o.buyer) || ids.has(o.seller)));
   const obligations = [...new Set(cities.flatMap(c => blockers(s, c)))];
+  for(const c of cities){const key=game.commitments(c);if(key&&!obligations.includes(key))obligations.push(key);}
   if (cities.some(c=>militaryCityLocked(game,c)) && !obligations.includes('military')) obligations.push('military');
   const alliances = s.alliances.filter(a => a.founder === f.id || a.admins.includes(f.id) || a.members.includes(f.id));
   const plots = Object.keys(s.claims).filter(k => ids.has(s.claims[k]));
@@ -262,6 +264,7 @@ function contractPlan(game,c,offer,need,budget) {
   if (need.cycles<2 || cycles<2 || amount*cycles>need.target || amount>Math.ceil(need.rate)) return;
   const {full=0,partial=0,defaults=0} = state.tradeCredit?.[owner] || {};
   if (full < 2*defaults+partial || (!full && cycles>3)) return;
+  if(relation(state,c.owner,owner).trust<30)return;
   const cents = alliancePrice(state,offer,c.owner), cost = payment(amount,cents)*cycles;
   if (cost>budget) return;
   const seller = state.cities.find(v => v.id===offer.cityId);

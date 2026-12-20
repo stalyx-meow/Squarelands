@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {RESOURCES,TERRAINS} from '../shared/config.js';
+import {financed} from '../shared/finance.js';
 const fail=m=>{throw new Error(m);};
 export function editTile(g,p){
  if(!Number.isInteger(p.x)||!Number.isInteger(p.y)||!g.inBounds(p.x,p.y))fail('无效地块坐标');
@@ -13,6 +14,8 @@ export function editTile(g,p){
  if(type&&(!Object.hasOwn(g.config.buildings,type)||center))fail('无效建筑类型或城池中心');
  if(type && g.config.buildings[type].military && !g.state.military.enabled)fail('请先开启合作世界');
  const city=p.ownerCityId===undefined?(old?.c||g.state.cities.find(c=>c.id===g.state.claims[key])):target;
+ if(old&&(city!==old.c||type!==old.b.type)&&financed(old.c,old.b.id,g.state))fail('请先结清融资 / Settle financing first');
+ if(p.ownerCityId!==undefined&&target?.id!==g.state.claims[key]&&g.state.league?.projects.some(site=>site.status!=='canceled'&&site.x===p.x&&site.y===p.y))fail('联盟工程地块不可转让或放弃 / Reserved landmark site');
  if(type&&!city)fail('建筑需要归属城池');
  const level=p.level??old?.b.level??1;if(!Number.isInteger(level)||level<1||level>g.config.rules.maxBuildingLevel)fail('建筑等级超出上限');
  const overrides=p.overrides??old?.b.overrides??{};

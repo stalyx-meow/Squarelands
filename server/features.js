@@ -35,6 +35,8 @@ export function featureAction(game,user,action,p){
   if(action==='buyCity'){
     const target=game.state.cities.find(c=>c.id===p.targetId),buyer=game.city(user,p.cityId);game.ready(buyer);
     if(!target||target.owner===user.id||!target.salePrice)fail('城池不在出售中');if(p.expectedPrice!==undefined&&p.expectedPrice!==target.salePrice)fail('售价已变更，请重新确认');if(game.state.cities.filter(c=>c.owner===user.id).length>=game.config.rules.maxCities)fail('城池数量已达到服务器上限');
+    assertMilitaryCityFree(game,target);
+    if(game.commitments(target))fail('请先结清联盟工程、战争或金融合约 / Settle alliance, war or financial obligations first');
     if(target.readyAt||target.upgradeAt||target.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能收购');
     if(game.state.pendingActions.some(p=>p.cityId===target.id)||game.state.shipments.some(s=>s.status==='transit'&&(s.to===target.id||s.from===target.id||s.payer===target.id))||game.state.contracts.some(ct=>ct.status==='active'&&(ct.seller===target.id||ct.buyer===target.id))||game.state.offers.some(o=>o.cityId===target.id&&o.status==='open'))fail('城池有未结运输或订单，请结清后再收购');
     game.pay(buyer,{money:target.salePrice},'property');const seller=game.state.cities.find(c=>c.owner===target.owner&&c.id!==target.id&&!c.readyAt);if(!seller)fail('卖家需保留另一座已建成城池收款');game.credit(seller,'money',target.salePrice,'property');settleOwnership(game,target,user);game.log(`${user.username} 收购了「${target.name}」`);return true;
@@ -78,7 +80,7 @@ export function featureAction(game,user,action,p){
   if(action==='autoSupply')c.autoSupply=!!p.value;
   if(action==='cancelPending')game.state.pendingActions=game.state.pendingActions.filter(a=>a.cityId!==c.id);
   if(action==='convertFarm'){const b=c.buildings.find(b=>b.id===p.buildingId);if(!b||b.readyAt||!['farm','vegetableFarm'].includes(b.type))fail('只能转换已完工的粮田或蔬菜田');b.type=b.type==='farm'?'vegetableFarm':'farm';}
-  if(action==='sellCity'){if(p.price!==null)assertMilitaryCityFree(game,c);if(p.price!==null&&(!Number.isSafeInteger(p.price)||p.price<1||p.price>100000000))fail('售价须为 1–100000000 的整数');if(c.readyAt||c.upgradeAt||c.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能出售');if(p.price!==null&&!game.state.cities.some(v=>v.id!==c.id&&v.owner===user.id&&!v.readyAt))fail('需要保留另一座已建成城池收取售款');c.salePrice=p.price;}
+  if(action==='sellCity'){if(p.price!==null){assertMilitaryCityFree(game,c);if(game.commitments(c))fail('请先结清联盟工程、战争或金融合约 / Settle alliance, war or financial obligations first');}if(p.price!==null&&(!Number.isSafeInteger(p.price)||p.price<1||p.price>100000000))fail('售价须为 1–100000000 的整数');if(c.readyAt||c.upgradeAt||c.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能出售');if(p.price!==null&&!game.state.cities.some(v=>v.id!==c.id&&v.owner===user.id&&!v.readyAt))fail('需要保留另一座已建成城池收取售款');c.salePrice=p.price;}
 
   return true;
 }

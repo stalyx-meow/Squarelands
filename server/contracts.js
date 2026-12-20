@@ -1,3 +1,5 @@
+import { revenue } from './finance.js';
+import { recordContract } from './seasons.js';
 import { randomUUID } from 'node:crypto';
 import { orderPayment } from '../shared/money.js';
 import { playerPolicy } from '../shared/politics.js';
@@ -71,6 +73,7 @@ function settleCycle(game, ct, from, to, now, routes) {
   if (shipment) {
     shipment.contractId = ct.id;
     game.credit(from, 'money', paid, 'trade');
+    revenue(game,from,'factory',paid,ct.resource);
     recordPrice(game, ct.resource, ct.priceCents, amount, 'player', now);
   }
   if (reason) {
@@ -79,6 +82,7 @@ function settleCycle(game, ct, from, to, now, routes) {
     if (from) game.log(`产能合约${amount ? '部分履约' : '违约'}，退款 ${refund}，赔付 ${penalty}`, from.owner);
   } else delete ct.lastFailure;
 
+  recordContract(game,ct,status);
   const credit = (game.state.tradeCredit ??= {})[ct.sellerOwner] ??= {full:0, partial:0, defaults:0};
   credit[status === 'default' ? 'defaults' : status]++;
   const cycle = cyclesOf(ct) - ct.remaining + 1;

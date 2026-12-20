@@ -1,3 +1,4 @@
+import { financed } from './finance.js';
 import { buildingCost } from './config.js';
 import { siteIndex, productionProfile, adjacentSites } from './industry.js';
 import { REQUIRED_TECH, TECHS } from './research.js';
@@ -62,6 +63,7 @@ function previewRemoval(state, city, items, known) {
     }
     const b=structures.get(pos);
     if(!b || b.id!==item.buildingId || b.level!==item.level || b.type!==item.type)return ['建筑或等级已变化','Building or level changed'];
+    if(financed(city,b.id,state))return ['请先结清融资','Settle financing first'];
     if(b.readyAt || b.upgrading)return ['建筑正在施工','Under construction'];
     selected.add(b.id);
     removal.buildings++;
@@ -80,7 +82,9 @@ function previewRemoval(state, city, items, known) {
   }
   const busy=(city.buildings.filter(b=>b.readyAt&&active(b)).length+(city.upgradeAt?1:0))*s.rules.constructionWorkers;
   const mobilized=city.militaryWorkers ?? (state.military?.corps||[]).reduce((n,unit)=>n+(unit.cityId===city.id?unit.count:0),0);
-  const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-mobilized-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
+  const crews=city.projectWorkers ?? (state.league?.projects||[]).filter(p=>['funding','building'].includes(p.status))
+    .reduce((n,p)=>n+p.contributors.reduce((count,v)=>count+(v.cityId===city.id?v.workers:0),0),0);
+  const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-mobilized-crews-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
   const full=siteIndex(city), kept=new Map([...full].filter(([,b])=>!selected.has(b.id)));
   Object.assign(removal,layoutDelta(state,city,kept,full,known));
   const posts=removal.effects.workers||0;

@@ -1,6 +1,7 @@
 import { ESCORT_CARGO, equipmentCapacity, foodCapacity, foodPerCycle, upkeep, replenishmentCost } from '../shared/military.js';
 import { remoteSupply, supplierReward } from './military-cargo.js';
 import { neutral } from './military-routes.js';
+import { unpledge, warLease } from '../shared/war.js';
 
 const cycle = game => game.config.rules.cycleSeconds * 1000;
 const barracks = city => city.buildings.some(b => b.type === 'barracks' && !b.readyAt);
@@ -51,8 +52,12 @@ function finish(game, unit, now) {
   Object.assign(unit,{ status:'idle', mission:null, x:home.x, y:home.y });
 }
 
-function withdraw(game, unit, now, reason, success=false) {
+export function withdraw(game, unit, now, reason, success=false) {
   const m = unit.mission;
+  if (m.kind==='war') {
+    const match=warLease(game.state,unit.id);
+    if (match) unpledge(match,unit.id);
+  }
   unit.status = 'return';
   Object.assign(m,{ reason, success, nextAt:now+cycle(game) });
   if (!m.step && !m.shipmentId) finish(game,unit,now);
@@ -63,7 +68,7 @@ export function recall(game,unit) {
   withdraw(game,unit,game.now(),['主动撤回','Recalled']);
 }
 
-function move(unit, direction) {
+export function move(unit, direction) {
   const m = unit.mission;
   m.step += direction;
   const point = m.path[Math.round(m.step / m.steps * (m.path.length-1))];
@@ -71,7 +76,7 @@ function move(unit, direction) {
   unit.y = point.y;
 }
 
-function condition(unit, projectedLoss=0) {
+export function condition(unit, projectedLoss=0) {
   const { policy, count, capacity, morale, food, mission } = unit;
   if (count-projectedLoss < Math.max(1,capacity*policy.minStrength/100)) return ['兵力将低于下限','Strength limit reached'];
   if (morale < policy.minMorale || !morale) return ['士气低于下限','Morale below limit'];
@@ -124,7 +129,7 @@ function clash(game,unit,now) {
 
 export function tickCorps(game, unit, now) {
   const m = unit.mission;
-  if (!m || now < m.nextAt || m.shipmentId) return;
+  if (!m || (m.kind==='war' && unit.status!=='return') || now < m.nextAt || m.shipmentId) return;
   m.nextAt += cycle(game);
   if (unit.status === 'return') {
     // The return leg is included in the outbound cost. A penniless corps

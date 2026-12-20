@@ -1,0 +1,33 @@
+#war-controls {margin-block:12px}
+.war-list,.war-card,.war-field,.war-form {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.war-list {gap:16px}
+.war-intro h3,.war-card h3 {color:#184e42}
+.war-list :is(h3,p),.war-form :is(h2,p) {margin-block:0}
+.war-card .tag {margin-right:6px;vertical-align:middle}
+.war-card small,.war-form small {display:block;color:var(--muted);font-size:13px;line-height:1.6}
+.war-teams {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.war-teams>div {background:#e4eee0;padding:10px 14px;border-radius:6px;color:#215642}
+.war-teams>div+div {background:#f7e5ce;color:#8c4126}
+.war-teams progress {display:block;accent-color:#246a56;width:100%;height:12px;margin:7px 0}
+.war-teams>div+div progress {accent-color:#b55535}
+.war-field {border-top:1px solid var(--line);padding-top:10px;gap:8px}
+.war-pledge {border-left:3px solid #467862;padding:6px 12px;background:#f6eedb}
+.war-pledge button {font-size:13px;min-height:34px}
+.war-form :is(label,select,input) {min-width:0;max-width:100%}
+.war-form .mil-quote {margin-block:2px}
+.war-checks {display:flex;flex-wrap:wrap;gap:6px 16px}
+#dialog form.war-form>:is(label,button) {margin-block:0}
+#dialog .war-form label.war-check {display:flex;flex-direction:row;align-items:center;cursor:pointer;margin:0;min-height:32px}
+#dialog .war-form .war-check input {width:18px;height:18px;min-height:0;flex:none;accent-color:var(--accent);margin:0;padding:0;box-shadow:none}
+@container (max-width:750px) {
+  #military-panel .tabs:has([data-mil-tab="war"]) {grid-template-columns:repeat(5,minmax(0,1fr))}
+  #military-panel .tabs:has([data-mil-tab="war"]) button {font-size:clamp(11px,3.35cqi,13px);white-space:normal;line-height:1.25}
+  .war-teams {grid-template-columns:1fr;gap:8px}
+  .war-intro button {width:100%}
+  .war-field button,.war-card button {padding-inline:9px;font-size:13px}
+}
+@container (max-width:330px) {
+  #military-panel .tabs:has([data-mil-tab="war"]) {grid-template-columns:repeat(6,minmax(0,1fr))}
+  #military-panel .tabs:has([data-mil-tab="war"]) button {grid-column:span 2;font-size:13px}
+  #military-panel .tabs:has([data-mil-tab="war"]) button:nth-child(n+4) {grid-column:span 3}
+}

@@ -1,6 +1,6 @@
 {
   "name": "squarelands",
-  "version": "2.4.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "方域 · 多人城市经营与贸易游戏",
@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "server": "node server/index.js",
     "test": "node --test --test-concurrency=1",
-    "test:web": "node scripts/web-smoke.mjs",
+    "test:web": "node scripts/web-smoke.mjs && node scripts/review30.mjs --check",
+    "review": "node scripts/review30.mjs",
     "icons": "node scripts/icons.mjs",
     "check": "node scripts/check.mjs",
     "pack": "node scripts/package.mjs",

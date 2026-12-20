@@ -11,13 +11,23 @@
 4. 右上角的书本按钮打开玩法手册。账号菜单可切换语言，查看更新内容。
    Open the handbook with the book button. Use the account menu to change language or read release notes.
 
+【3.0 活的世界与 2.5 联盟时代 / LIVING WORLD AND ALLIANCES】
+「世界」可调整政策、接事件订单、办理贷款、认购债券、投资和查看世界历史。
+Open World for city policies, event orders, loans, bonds, investments and history.
+每 30 个模拟日评选六项荣誉，城市和资产跨季保留。
+Six titles are awarded every 30 simulation days. Cities and assets carry over.
+「联盟」可存入金库、投票建奇观、签署协议或竞标。点地图地标回看建设过程。
+Use Alliances for treasury, wonders, treaties and tenders. Select landmarks to see builders.
+有限战争默认关闭。服主在合作世界中另行开启后，双方可签约争夺指定据点。玩家城市受保护。
+Root may separately enable wars in co-op. Both alliances sign for one outpost. Cities stay safe.
+
 【2.4 大陆交通 / CONTINENTAL TRANSPORT】
 用铁路连通两座自有城市的火车站，在「运输 → 固定班次」设定优先货物和发车间隔。
 Connect stations in two cities you own. Set cargo priority and departures in Logistics → Timetable.
-新世界和升级存档默认和平。root 在「世界管理」开启合作世界后，可以征兵挑战中立据点，
-或与伙伴护送商队。玩家之间无法互攻。游戏内手册有完整步骤。
+新世界默认和平。root 在「世界管理」开启合作世界后，可以征兵挑战中立据点，
+或与伙伴护送商队。单独开启合作时玩家无法互攻。游戏内手册有完整步骤。
 Worlds start in peace. Root can enable co-op under Admin for neutral outposts and shared escorts.
-Player attacks are disabled. Open the handbook for instructions.
+Co-op alone does not allow player battles. Open the handbook for instructions.
 
 【单人游玩或开服 / PLAY SOLO OR HOST】
 安装 Node.js 24+（https://nodejs.org/），完整解压 ZIP，无需运行 npm ci。
@@ -56,5 +66,7 @@ Stop the server and back up the entire save folder. In the old graphical server,
 open the save folder from the console. Copy its contents into the new data/ folder
 or set DATA_DIR to the folder containing game.sqlite. Run one server per database.
 
+从 2.4 首次升级至 3.0 会自动生成 backup-before-v300-*.sqlite。原合作设置和军团保留。
+The first 2.4 to 3.0 upgrade creates backup-before-v300-*.sqlite and preserves co-op and corps.
 2.3 存档首次升级至 2.4 时会自动生成 backup-before-v240-*.sqlite。降级需恢复旧数据库。
 The first 2.3 → 2.4 upgrade creates backup-before-v240-*.sqlite. Restore it for a downgrade.

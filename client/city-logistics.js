@@ -23,7 +23,7 @@ export function logisticsControls(c, state, escape, en = false, section = 'all')
   const workers = () => `
     <div class="metrics">
       <article class="info-card"><h3>${t('劳动力', 'Workforce')}</h3>
-        <div class="value">${c.workers}</div><p>${t('运营岗位需求', 'Operating jobs')} ${c.operatingDemand}</p>${c.militaryWorkers?`<p>${t('另有军团占用','Reserved for corps')} ${c.militaryWorkers}</p>`:''}</article>
+        <div class="value">${c.workers}</div><p>${t('运营岗位需求', 'Operating jobs')} ${c.operatingDemand}</p>${c.projectWorkers?`<p>${t('联盟工程占用','Assigned to projects')} ${c.projectWorkers}</p>`:''}${c.militaryWorkers?`<p>${t('另有军团占用','Reserved for corps')} ${c.militaryWorkers}</p>`:''}</article>
       <article class="info-card"><h3>${t('可投入施工', 'Available builders')}</h3>
         <div class="value">${c.constructionAvailable}</div><p>${t('施工占用', 'Busy builders')} ${c.constructionBusy}</p></article>
       <article class="info-card"><h3>${t('可投入运输', 'Available freight workers')}</h3>
