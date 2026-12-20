@@ -1,3 +1,4 @@
+import {planEffects} from './industry.js';
 import { RESOURCES, BUILDINGS } from '/shared/config.js';
 import { storageResources } from '/shared/storage.js';
 import { MAX_PLAN, planKey, railPath, previewPlan, placeLayout, cityLayout, isRemoval } from '/shared/planning.js';
@@ -150,9 +151,10 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
       for(const [key,label] of [['housing',t('住房','Housing')],['comfort',t('舒适度','Comfort')],['education',t('教育','Education')]]){
         const n=-r.effects[key];if(n)parts.push(`${label} ${n>0?'+':''}${fmt(n)}`);
       }
+      if(r.links?.length||r.pollution)parts.push(planEffects(r,t,true));
       if(Object.keys(r.output).length)parts.push(t('每周期减产 ','Output lost per cycle ')+resources(r.output));
       if(Object.keys(r.input).length)parts.push(t('每周期节省 ','Inputs saved per cycle ')+resources(r.input));
-      if(Object.keys(r.input).length||Object.keys(r.output).length)parts.push(t('按满负荷估算，已计地形加成。','At full capacity, including terrain bonuses.'));
+      if(Object.keys(r.input).length||Object.keys(r.output).length)parts.push(t('按满负荷估算，已计地形、专业、邻接与科技。','Full capacity with terrain, specialization, adjacency and technology.'));
     }
     if(r.rails)parts.push(t('拆轨可能中断线路，铁路不返还材料。','Removing tracks may cut routes. No track salvage.'));
     return `<div class="plan-removal">${parts.map(v=>`<p>${v}</p>`).join('')}</div>`;
@@ -198,8 +200,9 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
     if(Object.keys(output).length)details.push(t('每周期增产 ','Output gain / cycle ')+resources(output));
     if(Object.keys(input).length)details.push(t('每周期增耗 ','Extra input / cycle ')+resources(input));
     if(effectsText)details.push(effectsText);
+    if(quote.links?.length||quote.pollution)details.push(planEffects(quote,t));
     if(quote.storage?.length)details.push(storagePreview(quote.storage,t));
-    if(Object.keys(input).length || Object.keys(output).length)details.push(t('按满负荷估算，已计地形加成。','At full capacity, including terrain bonuses.'));
+    if(Object.keys(input).length || Object.keys(output).length)details.push(t('按满负荷估算，已计地形、专业、邻接与科技。','Full capacity with terrain, specialization, adjacency and technology.'));
     const summary=quote.removal?removalText(quote.removal):`<div class="plan-total">${t('合计','Total')} · ${resources(cost)||'—'}</div>${details.map(v=>`<p>${v}</p>`).join('')}`;
     const html=items.length?`${summary}${warnings.length?`<div class="plan-warning">${warnings.join('<br>')}${issues.length?` <button data-cmd="prune">${t('移除冲突项','Remove conflicts')}</button>`:''}</div>`:''}`:'';
     if($('#plan-estimate').innerHTML!==html)$('#plan-estimate').innerHTML=html;

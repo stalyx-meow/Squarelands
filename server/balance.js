@@ -1,3 +1,5 @@
+import { touristCity, transportUpkeep } from './industry.js';
+
 // Forecast per cycle, then book only what the treasury actually paid this step.
 export function settleBudget(game, city, dt) {
   if (!dt) return;
@@ -7,9 +9,11 @@ export function settleBudget(game, city, dt) {
   const supply = city.basicSupply ?? 1;
   const tax = city.population * (economy.taxRate + Math.min(city.education, 5) * economy.educationTax)
     * (.35 + .65 * employment) * Math.min(1, city.comfort / 70) * supply;
-  const maintenance = city.buildings.reduce((sum,b) => sum + (!b.readyAt || b.upgrading ? b.level : 0), 0) * economy.upkeepPerLevel;
+  const maintenance = city.buildings.reduce((sum,b) => sum + (!b.readyAt || b.upgrading ? b.level : 0), 0) * economy.upkeepPerLevel + transportUpkeep(city);
   const services = city.population * economy.servicesPerResident;
-  city.budget = { employment, supply, tax, maintenance, services };
+  const tourism=touristCity(city)?city.population*.04:0;
+  city.budget = { employment, supply, tax, maintenance, services, tourism };
+  if(tourism)game.credit(city,'money',tourism*dt,'tourism');
   game.credit(city, 'money', tax * dt, 'tax');
   for (const [reason, cost] of Object.entries({ services, maintenance })) {
     game.pay(city, { money: Math.min(city.stock.money, cost * dt) }, reason);

@@ -1,3 +1,6 @@
+import { buildingCost } from './config.js';
+import { siteIndex, productionProfile, adjacentSites } from './industry.js';
+import { REQUIRED_TECH, TECHS } from './research.js';
 import { capacityFor, inboundStock, occupied, storageChanges, storageGroup } from './storage.js';
 import { buildingDefinition, buildingStats } from './building-stats.js';
 
@@ -39,7 +42,7 @@ const cents = n => Math.round(n*100)/100;
 
 // Both sides use the final warehouse capacity. Removing buildings one at a time
 // would make salvage depend on whether warehouses came first or last.
-function previewRemoval(state, city, items) {
+function previewRemoval(state, city, items, known) {
   const {settings:s}=state, issues=[], targets=new Set(), selected=new Set();
   const structures=new Map(city.buildings.map(b=>[point(b),b]));
   const removal={rate:s.economy.demolishRefund,buildings:0,rails:0,refund:{},overflow:{},
@@ -62,14 +65,10 @@ function previewRemoval(state, city, items) {
     selected.add(b.id);
     removal.buildings++;
     const base=s.buildings[b.type], def=buildingDefinition(base,b);
-    for(const [k,v] of Object.entries(base.cost)){
-      const price=Math.ceil(v*s.economy.buildingCostMultiplier**(b.level-1));
+    for (const [k,price] of Object.entries(buildingCost(b.type,b.level,s,false))){
       gross[k]=(gross[k]||0)+cents(price*removal.rate);
     }
-    const {input,output,...effects}=buildingStats(def,b.level);
-    if(effects.storage)deltas[b.type]=(deltas[b.type]||0)-effects.storage;
-    const factor=terrainFactor(state,b.x,b.y,b.type,def);
-    add(removal.input,input,factor);add(removal.output,output,factor);add(removal.effects,effects);
+    if(def.storage)deltas[b.type]=(deltas[b.type]||0)-def.storage*b.level;
   }
   for(const item of items){const error=include(item);if(error)issues.push({item,error});}
   let demand=s.rules.civilWorkers*city.level;
@@ -79,6 +78,8 @@ function previewRemoval(state, city, items) {
   }
   const busy=(city.buildings.filter(b=>b.readyAt).length+(city.upgradeAt?1:0))*s.rules.constructionWorkers;
   const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
+  const full=siteIndex(city), kept=new Map([...full].filter(([,b])=>!selected.has(b.id)));
+  Object.assign(removal,layoutDelta(state,city,kept,full,known));
   const posts=removal.effects.workers||0;
   removal.freed=Math.min(demand,labor)-Math.min(demand-posts,labor);
   const remaining={...city,buildings:city.buildings.filter(b=>!selected.has(b.id))};
@@ -107,10 +108,43 @@ function terrainFactor({world,settings:s},x,y,type,def){
   const farm=['farm','vegetableFarm'].includes(type),bonus=s.terrains[tileAt(world,x,y).terrain].bonus;
   return (bonus[farm?'farm':type] || (def.mine && bonus.mine) || 1)*(farm && nearWater(world,x,y)?1+s.economy.waterFarmBonus:1);
 }
+// Compare the same sites before and after the whole draft. A new station
+// can change an existing factory even when that factory is not in the draft.
+export function layoutDelta(state,city,before,after,known){
+  const input={},output={},effects={},links=[];
+  const changed=new Set();
+  for(const [pos,b] of after)if(before.get(pos)!==b){
+    changed.add(pos);
+    for(const neighbor of adjacentSites(after,b))changed.add(point(neighbor));
+  }
+  let pollution=0;
+  function include(index,b,sign){
+    if(!b)return;
+    const base=buildingDefinition(state.settings.buildings[b.type],b);
+    const profile=productionProfile(city,b,base,known,index,city.scienceCycles>0);
+    const scale=sign*terrainFactor(state,b.x,b.y,b.type,base);
+    const {input:needs,output:yields,...stats}=buildingStats(profile.def,b.level);
+    add(input,needs,scale);add(output,yields,scale);add(effects,stats,sign);
+    pollution+=sign*profile.emission*b.level;
+    return profile.links;
+  }
+  for(const key of changed){
+    const old=include(before,before.get(key),-1);
+    const b=after.get(key), current=include(after,b,1);
+    if(current.sources.length && (before.get(key)!==b || old.output!==current.output || old.comfort!==current.comfort)){
+      links.push({type:b.type,x:b.x,y:b.y,sources:current.sources});
+    }
+  }
+  for(const values of [input,output])for(const key of Object.keys(values))if(Math.abs(values[key])<1e-9)delete values[key];
+  return {input,output,effects,links,pollution:cents(pollution)};
+}
+
 export function previewPlan(state,city,items) {
-  if(items.some(isRemoval))return previewRemoval(state,city,items);
+  const known=state.research?.known ?? state.research?.[city.owner]?.known ?? [];
+  if(items.some(isRemoval))return previewRemoval(state,city,items,known);
   const {world,settings:s}=state, {rules}=s;
-  const seen=new Set(), issues=[], cost={}, input={}, output={}, effects={}, deltas={};
+  const seen=new Set(), issues=[], cost={}, deltas={};
+  const before=siteIndex(city), after=new Map(before);
   let seconds=0, workers=0, rails=0;
   const existing=new Map(city.buildings.map(b=>[point(b),b]));
   function include(item) {
@@ -133,19 +167,18 @@ export function previewPlan(state,city,items) {
     if (typeof type!=='string' || !Object.hasOwn(s.buildings,type)) return ['未知建筑','Unknown building'];
     const def=buildingDefinition(s.buildings[type],b);
     if (kind==='build') {
+      const tech=REQUIRED_TECH[type];
+      if(tech && !known.includes(tech))return [`需先掌握${TECHS[tech].name[0]}`,`Requires ${TECHS[tech].name[1]}`];
       if (['river','lake','ocean'].includes(site.terrain)) return ['不能在水面建设','Cannot build on water'];
       if (def.deposit && site.deposit!==def.deposit) return ['需要对应矿藏','Matching deposit required'];
       if (def.waterSource && !nearWater(world,x,y)) return ['须紧邻河流或湖泊','Needs adjacent fresh water'];
     }
     const level=(b?.level||0)+1;
-    for (const [k,v] of Object.entries(s.buildings[type].cost)) cost[k]=(cost[k]||0)+Math.ceil(v*s.economy.buildingCostMultiplier**(level-1));
+    add(cost,buildingCost(type,level,s));
     seconds=Math.max(seconds,s.buildings[type].time*level);
     workers+=rules.constructionWorkers;
-    // Each order adds one level. Show potential deltas at full staffing and supply.
-    const {input:needs,output:yields,...perLevel}=buildingStats(def);
-    const scale=terrainFactor(state,x,y,type,def);
-    if(perLevel.storage)deltas[type]=(deltas[type]||0)+perLevel.storage;
-    add(input,needs,scale); add(output,yields,scale); add(effects,perLevel);
+    after.set(point(item),{...b,x,y,type,level});
+    if(def.storage)deltas[type]=(deltas[type]||0)+def.storage;
   }
   for (const item of items) {
     const error=include(item);
@@ -156,5 +189,5 @@ export function previewPlan(state,city,items) {
     cost[key]=Math.round(n*100)/100;
     if (city.stock[key]<cost[key]) shortfall[key]=cost[key]-city.stock[key];
   }
-  return {issues,cost,input,output,effects,workers,seconds,rails,shortfall,storage:storageChanges(state,city,deltas)};
+  return {issues,cost,...layoutDelta(state,city,before,after,known),workers,seconds,rails,shortfall,storage:storageChanges(state,city,deltas)};
 }

@@ -1,13 +1,18 @@
 import { RESOURCES } from '../shared/config.js';
+import { SPECIALIZATIONS } from '../shared/industry.js';
+import { TECHS } from '../shared/research.js';
 import { reasons } from '../shared/abandon.js';
 
 export function installBots(ui) {
   const { $, escape, getState, current, openDialog, closeDialog, act, language, number } = ui;
   const t = (zh,en) => language()==='en'?en:zh;
   const label = pair => pair && t(...pair);
-  const profiles = {peaceful:['和平型','Peaceful'],farming:['农业型','Agricultural'],mining:['矿业型','Mining'],industry:['工业型','Industrial'],commercial:['商业型','Commercial'],expansion:['扩张型','Expansionist']};
+  const profiles = {peaceful:['和平型','Peaceful'],farming:['农业型','Agricultural'],mining:['矿业型','Mining'],industry:['工业型','Industrial'],commercial:['商业型','Commercial'],transport:['交通型','Transport'],science:['科技型','Scientific'],expansion:['扩张型','Expansionist']};
   const levels = [['休闲','Casual'],['简单','Easy'],['普通','Normal'],['困难','Hard'],['专家','Expert']];
   const goals = {
+    specialize:['确定城市专业方向','Choose a specialization'],research:['启动科研项目','Start a project'],
+    support:['运送分城启动资金与建材','Fund colony construction'],
+    researchSupply:['采购科研材料','Buy research supplies'],inputs:['采购生产原料','Buy production inputs'],
     develop:['升级城池','Upgrade city'],territory:['解锁领地','Unlock land'],materials:['采购扩建材料','Buy construction materials'],
     found:['选址建城','Found a city'],land:['暂无可用地块','No available sites'],building:['等待建城','Waiting for construction'],expand:['建立分城','Found a colony'],
     committed:['等待已提交操作','Waiting on commitments'],reserve:['预留资金或周期预算不足','Reserve or budget reached'],monitor:['暂无可执行的计划','Monitoring supplies'],
@@ -38,7 +43,8 @@ export function installBots(ui) {
     return `<details class="bot-log"><summary>${t('最近决策','Recent decisions')} · ${items.length}</summary>${items.map(item=>{
       const resource = item.resource && (language()==='en'?item.resource:RESOURCES[item.resource]?.[0]);
       const building = item.type && (language()==='en'?item.type:getState().settings.buildings[item.type]?.name);
-      const info = [cityLabel(item),label(tradeResults[item.reason] || actions[item.action]),escape(building || resource || ''),
+      const development = label(SPECIALIZATIONS[item.direction]?.name) || label(TECHS[item.techId]?.name);
+      const info = [cityLabel(item),label(tradeResults[item.reason] || actions[item.action]),escape(building || resource || development || ''),
         item.amount?`× ${number(item.amount)}`:'',item.cycles?`× ${item.cycles} ${t('期','cycles')}`:'',
         item.cost?`−${number(item.cost)}`:'',item.income?`+${number(item.income)}`:''].filter(Boolean).join(' ');
       return `<div><small>${new Date(item.at).toLocaleString()} · ${goal(item.reason)}</small>${item.error?escape(item.error):info}</div>`;
@@ -54,6 +60,8 @@ export function installBots(ui) {
   }
   function faction(f) {
     const max = getState().settings.rules.maxCities;
+    const review=f?.review;
+    const sites=review?.specializations?.filter(s=>s.direction) || [];
     openDialog(`<form id="bot-form" data-no-i18n><h2>${f?escape(f.username):t('添加 AI 势力','Add AI faction')}</h2>
       ${f?'':`<label>${t('势力名','Faction name')}<input name="name" maxlength="12" required autocomplete="off" placeholder="${t('例如 青禾','e.g. Cedar')}"></label>`}
       <div class="form-grid"><label>${t('发展偏好','Focus')}<select name="profile">${options(profiles,f?.profile||'peaceful')}</select></label>
@@ -61,7 +69,11 @@ export function installBots(ui) {
         <label>${t('城池上限','City limit')}<input name="maxCities" type="number" min="${f?.review.cities||1}" max="${max}" required value="${Math.min(f?.maxCities||1,max)}"></label></div>
       ${check('trade',t('允许贸易','Allow trade'),f?.trade??true,t('比较到岸价，参与现货和限时求购，根据履约信用采购长期产能。','Compare delivered costs, trade spot goods, place timed bids and buy future supply based on delivery history.'))}
       ${check('expand',t('允许建立分城','Allow colonies'),f?.expand)}
+      <small>${t('达到 3 级后按偏好选择专业方向。修改偏好不会强制已定型的城市转型。','At level 3, cities specialize based on their focus. Changing focus does not force existing cities to switch.')}</small>
       <small>${t('难度影响选址、库存预测和比价范围，不提供经济加成。','Difficulty affects site selection, forecasting and price comparisons. No economic bonuses.')}</small>
+      ${sites.map(s=>`<small>${escape(s.name)} · ${label(SPECIALIZATIONS[s.direction]?.name)}</small>`).join('')}
+      ${review?.known?.length?`<small>${t('已掌握','Known')} · ${review.known.map(key=>label(TECHS[key]?.name)).join(t('、',', '))}</small>`:''}
+      ${review?.project?`<small>${t('研究中','Researching')} · ${label(TECHS[review.project]?.name)}</small>`:''}
       ${history(f)}<button class="primary full" type="submit">${t('保存','Save')}</button></form>`);
     bind(data => submit(f?'botEdit':'botAdd',{id:f?.id,name:data.get('name')?.trim(),profile:data.get('profile'),difficulty:Number(data.get('difficulty')),maxCities:Number(data.get('maxCities')),trade:data.has('trade'),expand:data.has('expand')}));
   }

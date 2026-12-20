@@ -24,7 +24,7 @@ function post(game, user, city, {resource, amount, price, kind, cycles, allowPar
   if (!Number.isFinite(price) || price < trade.minUnitPrice || price > trade.maxUnitPrice ||
       priceCents(price) < 1 || Math.abs(price * 100-priceCents(price)) > 1e-6) fail('单价超出服务器允许范围或超过两位小数');
   if (!['spot','bid','capacity'].includes(kind)) fail('未知订单类型');
-  if (game.state.offers.filter(o => o.owner===user.id && o.status==='open').length >= trade.maxOffers) fail('在售挂单数量已达上限');
+  if (game.state.offers.filter(o => o.owner===user.id && o.status==='open').length >= trade.maxOffers + (city.specialization==='commerce'?5:0)) fail('在售挂单数量已达上限');
   cycles = kind === 'capacity' ? Number(cycles) : 1;
   if (!Number.isInteger(cycles) || cycles < 1 || cycles > trade.maxCycles) fail('合约期数超出服务器允许范围');
   const cents = priceCents(price), perCycle = payment(amount,cents);

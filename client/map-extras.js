@@ -1,3 +1,4 @@
+import { EMISSIONS, adjacency, siteIndex } from '../shared/industry.js';
 // All coordinates used here are world tiles, including negative expansion bounds.
 const terrain = { plain:'#a1c963', hill:'#d3c964', plateau:'#ebb970', mountain:'#83928c', ocean:'#397cb1', river:'#58d0ea', lake:'#57bbcf' };
 const ores = {
@@ -6,23 +7,31 @@ const ores = {
 };
 const layers = {
   normal:['原貌','Default'], minerals:['矿藏','Minerals'], territory:['领地','Territory'],
-  transport:['交通','Transit'], pollution:['污染估算','Emissions est.']
+  transport:['交通','Transit'], pollution:['污染','Emissions']
 };
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
-const emissions = {thermal:5, generator:3, refinery:4, blastFurnace:4, copperSmelter:3, goldRefinery:3, silverRefinery:3,
-  rareRefinery:3, textile:1, foodworks:1, quarry:1, coal:2, iron:1, copper:1, gold:1, silver:1, rare:1, oil:2};
-
-// The simulation exposes no pollution metric. Estimate local pressure without
-// treating private stock, worker counts or power records as public information.
-export function emissionEstimate(city, building, definitions) {
-  const weight = emissions[building.type];
+// Owned cities show the last simulation step. Public views only expose
+// facility levels, layout and specialization, never real production.
+export function emissionEstimate(city, building, definitions, sites) {
+  let weight = EMISSIONS[building.type];
   if (!weight || city.readyAt || building.readyAt || city.efficiency === 0) return 0;
+  if (Number.isFinite(building.emission)) return building.emission;
+  if (city.buildings) weight += adjacency(city,building,sites).pollution;
   const def = definitions?.[building.type];
+  if(city.specialization==='mining' && def?.mine)weight*=1.5;
   if (city.stock && def && !building.poweredAt) {
     if (def.power && !city.stock.power) return 0;
     if (Object.entries(def.input ?? {}).some(([key,count]) => count > 0 && !city.stock[key])) return 0;
   }
   return weight * building.level * (city.efficiency ?? 1);
+}
+
+// Polling replaces city snapshots. Reuse the public layout across night frames
+// and the emissions layer until the next snapshot arrives.
+const publicLayouts = new WeakMap();
+function mapEmissions(city,building,definitions) {
+  if (!city.stock && !publicLayouts.has(city)) publicLayouts.set(city,siteIndex(city));
+  return emissionEstimate(city,building,definitions,publicLayouts.get(city));
 }
 
 export function minimapPoint(w, u, v) {
@@ -72,9 +81,9 @@ function plotBuildings(g,state,view,night,time) {
         g.fillRect(Math.round(x+(i-16)*pixel),Math.round(y+(j-16)*pixel),Math.max(1,Math.round(w*pixel)),Math.max(1,Math.round(h*pixel)));
       };
       const ink='#293348', gold=night?'#ffa54e':'#f8ce5d';
-      const industry=['blastFurnace','copperSmelter','goldRefinery','silverRefinery','rareRefinery','thermal','generator','refinery','foodworks','textile'].includes(type);
+      const industry=['blastFurnace','copperSmelter','goldRefinery','silverRefinery','rareRefinery','thermal','generator','refinery','foodworks','textile','steelworks','machineFactory','chipFab'].includes(type);
       const rural=['farm','vegetableFarm','lumber','ranch','park'].includes(type);
-      const civic=['city','school','hospital','housing','warehouse','mall','station'].includes(type);
+      const civic=['city','school','hospital','housing','warehouse','mall','station','laboratory','nuclearPlant'].includes(type);
       // Extend the original 32px architecture with additions that match its use.
       if (level>1 && scale>=23) {
         if (industry) {
@@ -107,10 +116,10 @@ function plotBuildings(g,state,view,night,time) {
         }
       }
       if (!night) continue;
-      const operating=industry && emissionEstimate(city,b,state.settings?.buildings)>0;
+      const operating=industry && mapEmissions(city,b,state.settings?.buildings)>0;
       const light=civic || operating || type==='airport';
       if (!light) continue;
-      const radius=size*(type==='city'?.73:.5);
+      const radius=size*(type==='city' ? 0.73 : 0.5);
       const glow=g.createRadialGradient(x,y+size*.13,0,x,y+size*.13,radius);
       glow.addColorStop(0,operating?'#ff783c60':'#ffd27263');glow.addColorStop(1,'#ffcb5700');
       g.fillStyle=glow;g.fillRect(x-radius,y+size*.13-radius,radius*2,radius*2);
@@ -118,7 +127,7 @@ function plotBuildings(g,state,view,night,time) {
       const phase=(time/1800+Math.abs(b.x*7+b.y*13)/29)%1;
       if (operating) {
         animate=true;
-        const u=['foodworks','textile','refinery','generator'].includes(type)?8:24;
+        const u=['foodworks','textile','refinery','generator','steelworks'].includes(type)?8:24;
         rect(11,22,5,3,phase<.5?'#fe9343':'#ffcb55');
         for (let i=0;i<3;i++) {
           const f=(phase+i/3)%1;
@@ -199,7 +208,7 @@ function drawLayer(g,state,view,layer,deposits,english) {
     }
   } else if (layer==='pollution') {
     for (const c of state.cities) for (const b of c.buildings) {
-      const score=emissionEstimate(c,b,state.settings?.buildings);
+      const score=mapEmissions(c,b,state.settings?.buildings);
       if (!score) continue;
       const x=ox+(b.x+.5)*scale,y=oy+(b.y+.5)*scale,r=Math.max(4,scale*(.6+Math.sqrt(score)*.4));
       if(x < -r || y < -r || x>width+r || y>height+r)continue;
@@ -286,7 +295,7 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
       minerals:Object.values(ores).map(([color,zh,en])=>`<span><i style="background:${color}"></i>${text(zh,en)}</span>`).join(''),
       territory:text('领地以玩家颜色标记，城心显示领主名。','Player colors show ownership. City centers show owner names.'),
       transport:text('金色为铁路和车站，蓝色为机场。','Gold marks rail and stations. Blue marks airports.'),
-      pollution:text('黄 → 橙 → 红表示估算强度。按设施类型、等级和可见运行信息推算，不影响模拟。','Yellow → orange → red. Estimated from facility type, level and visible activity. No simulation effect.')
+      pollution:text('黄 → 橙 → 红表示排放增加。自有城市显示最近结算值，其他城市按布局估算。住宅靠近排放源会降低舒适度。','Yellow → orange → red. Measured in your cities, estimated elsewhere. Nearby emissions reduce residential comfort.')
     };
     menu.innerHTML=`<header><strong>${title}</strong><button type="button" data-toggle="close" aria-label="${text('关闭','Close')}">×</button></header>
       ${Object.entries(layers).map(([key,name])=>`<button type="button" data-layer="${key}" aria-pressed="${key===layer}">${text(...name)}</button>`).join('')}

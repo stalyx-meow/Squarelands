@@ -1,3 +1,6 @@
+import { REQUIRED_TECH, TECHS } from '/shared/research.js';
+import { siteIndex, SPECIALIZATIONS } from '/shared/industry.js';
+import { buildingInfo } from './industry.js';
 import {RESOURCES} from '/shared/config.js';
 import {buildingDefinition} from '/shared/building-stats.js';
 import {drawTile, drawBuilding} from './atlas.js';
@@ -12,7 +15,7 @@ const button = (id,label,style='primary') =>
 export function installTile({
   $, getState, current, escape, number, act, api, openDialog, closeDialog, toast, language,
   now, duration, empire, showTab, costText, productionText, clientBuildingCost,
-  upgradeDialog, demolishDialog, onFounded
+  upgradeDialog, demolishDialog, onFounded, openResearch
 }) {
   const t = (zh,en) => language()==='en' ? en : zh;
   const own = () => getState().cities.filter(c=>c.owner===getState().user.id);
@@ -110,11 +113,12 @@ export function installTile({
     let actions='';
     if (center) {
       actions=row(t('城市等级','City level'),`Lv.${claim.level}`)+row(t('居民人口','Population'),number(claim.population));
+      if (claim.specialization) actions+=row(t('城市专业化','Specialization'),t(...SPECIALIZATIONS[claim.specialization].name));
       if (claim.readyAt) actions+=row(t('城池奠基中','Founding city'),delay(claim.readyAt));
       if (mine) actions+=button('inspect-city',t('管理城池','Manage city'));
     } else if (building) {
       actions=row(t('建筑等级','Building level'),`Lv.${building.level} / ${rules.maxBuildingLevel}`)+
-        `<p class="muted">${productionText(buildingDefinition(buildings[building.type],building),building.level)}</p>`;
+        `<p class="muted">${mine?buildingInfo(s,claim,building,t,productionText):productionText(buildingDefinition(buildings[building.type],building),building.level)}</p>`;
       if (building.readyAt) actions+=row(t('施工中','Construction'),delay(building.readyAt));
       if (mine) {
         if (!building.readyAt && building.level<rules.maxBuildingLevel) actions+=button('inspect-upgrade',t('升级建筑','Upgrade'));
@@ -174,12 +178,14 @@ export function installTile({
         at(x,y)(c) || c.buildings.some(at(x,y)) || water(tile.terrain))))
       return toast(t('请在已建成的城池中选择空地。','Choose empty land in a completed city.'),true);
     const {rules,buildings,terrains}=s.settings;
+    const sites=site && siteIndex(c);
     const wet=site && nearWater(x,y);
     const requirement=d=>d.deposit && d.deposit!==tile?.deposit ? t('需要矿藏','Deposit required')+' · '+RESOURCES[d.deposit][0]
       : d.waterSource && !wet ? t('需紧邻河流或湖泊','Needs adjacent fresh water') : '';
     const options=Object.entries(buildings).map(([type,d])=>{
-      const cost=clientBuildingCost(type), hint=requirement(d);
-      const reason=site?hint:'';
+      const tech=REQUIRED_TECH[type], locked=tech && !s.research.known.includes(tech);
+      const cost=clientBuildingCost(type), hint=locked?t('科研解锁','Requires')+' · '+t(...TECHS[tech].name):requirement(d);
+      const reason=site||locked?hint:'';
       const short=Object.entries(cost).some(([k,v])=>c.stock[k]-(plan?.cost[k]||0)<v);
       const bonus=tile && terrains[tile.terrain].bonus[d.mine?'mine':type==='vegetableFarm'?'farm':type];
       const priority=reason?4:short?3:site&&(d.deposit||d.waterSource)?0:bonus>1?1:2;
@@ -192,16 +198,18 @@ export function installTile({
     openDialog(`<h2>${site?t('建造设施','Construction'):t('选择规划建筑','Choose a building')}</h2>
       <p>${escape(c.name)} · ${site?`${terrains[tile.terrain].name} · ${x}, ${y}`:t('选好建筑后，在地图上点选或框选地块。','Choose a building, then select tiles on the map.')}</p>
       <p class="${idle?'muted':'danger'}">${plan?.workers?t('规划后剩余人力 / 所需','Builders left after plan / needed'):t('施工人力可用 / 所需','Builders available / needed')} ${workers} / ${rules.constructionWorkers}</p>
+      ${Object.entries(REQUIRED_TECH).some(([type,id])=>category===buildings[type].category&&!s.research.known.includes(id))?`<button id="catalog-research" class="outline">${t('前往科研解锁建筑','Unlock buildings through research')} →</button>`:''}
       <div class="tabs spaced" id="build-tabs">${categories.map(key=>
         `<button data-category="${key}" class="${category===key?'active':''}" aria-pressed="${category===key}">${key==='可建造'?t('材料齐备','In stock'):key}</button>`).join('')}</div>
       <div class="build-catalog">${options.map(({type,d,cost,hint,reason,short})=>
-        `<button class="building-card${reason?' unavailable':''}" data-build="${type}" ${site?(reason||!idle?'disabled':''):`aria-pressed="${type===selected}"`}>
+        `<button class="building-card${reason?' unavailable':''}" data-build="${type}" ${site?(reason||!idle?'disabled':''):`aria-pressed="${type===selected}" ${reason?"disabled":""}`}>
           <h3><canvas width="48" height="48" data-art="${type}"></canvas>${d.name}<small>${duration(d.time)}</small></h3>
-          <p>${productionText(d)}</p><p class="cost">${costText(cost)}</p>
+          <p>${site&&!reason?buildingInfo(s,c,{x,y,type,level:1},t,productionText,true,sites):productionText(d)}</p><p class="cost">${costText(cost)}</p>
           ${hint?`<p class="${reason?'danger':'muted'}">${hint}</p>`:''}
           ${short&&!reason?`<p class="muted">${site?t('物资不足，点击查看补给方式','Short on supplies. View options.'):t('物资不足，仍可规划','Short on supplies. Planning is available.')}</p>`:''}
           ${type===selected?`<span class="plan-current">✓ ${t('当前选择','Selected')}</span>`:''}
         </button>`).join('')||`<p class="muted">${t('当前没有材料齐备的项目。选择“全部”查看缺少的物资。','Select All to view missing materials.')}</p>`}</div>`);
+    $('#catalog-research')?.addEventListener('click',()=>{closeDialog();openResearch();});
     $('#build-tabs').onclick=e=>{
       const b=e.target.closest('[data-category]');
       if (b) showCatalog(c,context,b.dataset.category);

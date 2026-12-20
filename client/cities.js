@@ -1,15 +1,18 @@
-import { buildingDefinition } from '/shared/building-stats.js';
+import { buildingInfo } from './industry.js';
+import { siteIndex, SPECIALIZATIONS } from '/shared/industry.js';
 import { logisticsControls, bindLogisticsControls } from '/client/city-logistics.js';
 
 export function renderCity(c, panel, {
   state, escape, number, duration, now, productionText, upgradeDialog, demolishDialog, act,
-  features, drafts, language, locate, chooseBuild, showTab, section, changeSection
+  features, drafts, language, locate, chooseBuild, showTab, section, changeSection, industry, research
 }) {
   const en = language() === 'en';
   const t = (zh, english) => en ? english : zh;
   const { rules, economy, buildings } = state.settings;
   const sections = {
     overview: t('概况与建筑', 'Overview'),
+    industry: t('城市专业化', 'Specialization'),
+    research: t('科研', 'Research'),
     workers: t('人力', 'Workers'),
     automation: t('自动化', 'Automation'),
     policy: t('通行政策', 'Transit'),
@@ -20,7 +23,7 @@ export function renderCity(c, panel, {
   const pending = state.pendingActions.find(p => p.cityId === c.id);
   panel.innerHTML = `
     <div class="row-between">
-      <h2 class="panel-title" data-no-i18n>${escape(c.name)} <span class="tag">Lv.${c.level} / ${rules.maxCityLevel}</span></h2>
+      <h2 class="panel-title" data-no-i18n>${escape(c.name)} <span class="tag">Lv.${c.level} / ${rules.maxCityLevel}</span> ${c.specialization?`<span class="tag">${t(...SPECIALIZATIONS[c.specialization].name)}</span>`:''}</h2>
       <button id="city-upgrade" class="outline" ${c.upgradeAt || c.readyAt || maxLevel ? 'disabled' : ''}>
         ${c.upgradeAt ? t('升级中', 'Upgrading') + ' · ' + timeLeft(c.upgradeAt) : maxLevel ? t('已达最高等级', 'Max level') : t('升级城池', 'Upgrade city')}
       </button>
@@ -38,11 +41,12 @@ export function renderCity(c, panel, {
       ? t('居民迁出，请检查民生供应', 'Residents leaving. Check supplies.')
       : c.population >= housing ? t('住房已满', 'Housing full')
       : c.comfort >= economy.comfortGrowth ? t('人口自然增长', 'Population growing') : t('人口稳定', 'Population stable');
+    const sites = siteIndex(c);
     const card = b => {
-      const def = buildingDefinition(buildings[b.type], b);
+      const def = buildings[b.type];
       return `<article class="building-card">
         <h3><canvas width="48" height="48" data-art="${b.type}" aria-hidden="true"></canvas>${def.name} <small>Lv.${b.level}</small></h3>
-        <p>${productionText(def, b.level)}</p>
+        <p>${buildingInfo(state,c,b,t,productionText,false,sites)}</p>
         <div class="building-actions">
           ${b.readyAt ? `<span class="tag">${b.upgrading ? t('升级中', 'Upgrading') : t('施工中', 'Building')} · ${timeLeft(b.readyAt)}</span>`
             : `<button class="outline" data-upgrade="${b.id}" ${b.level >= rules.maxBuildingLevel ? 'disabled' : ''}>${t('升级', 'Upgrade')}</button>`}
@@ -68,13 +72,19 @@ export function renderCity(c, panel, {
         <h3>${t('建筑与设施', 'Buildings')} <span class="tag">${c.buildings.length}</span></h3>
         <button class="primary" id="choose-build" ${c.readyAt ? 'disabled' : ''}>${t('选择地块建造', 'Build on map')}</button>
       </div>
-      ${c.buildings.length ? `<p class="muted" data-no-i18n>${t('下方显示各建筑的额定产能。实际产量受人力、原料、电力和地形影响。', 'Listed rates are nominal. Actual output depends on workers, inputs, power and terrain.')}</p>
+      ${c.buildings.length ? `<p class="muted" data-no-i18n>${t('额定产能已计入专业、邻接和科技。实际产量还受人力、原料、电力和地形影响。', 'Rates include specialization, adjacency and technology. Workers, supplies, power and terrain affect actual output.')}</p>
         <div class="card-grid">${c.buildings.map(card).join('')}</div>` :
         `<div class="empty-state" data-no-i18n>${t('先建一块粮田。风力电站可以供电，自来水厂要建在河流或湖泊旁。', 'Start with a grain field. Add wind power and build a waterworks next to a lake or river.')}</div>`}
       <div class="row-between spaced" data-no-i18n>
         <span class="muted">${t('普通物资单项上限', 'General storage per item')} ${number(c.capacity)}</span>
         <button class="outline" data-warehouse>${t('查看仓储', 'Inventory')}</button>
       </div>`);
+  } else if (section === 'industry' || section === 'research') {
+    const mount=document.createElement('section');
+    mount.dataset.noI18n='';
+    panel.append(mount);
+    if(section==='industry')industry.render(mount,c);
+    else research.render(mount);
   } else if (section === 'workers' || section === 'automation') {
     panel.insertAdjacentHTML('beforeend', logisticsControls(c, state, escape, en, section));
   } else {

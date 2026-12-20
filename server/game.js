@@ -6,7 +6,11 @@ import { settleBudget } from './balance.js';
 import { abandonCity } from './abandon.js';
 import {VERSION} from '../shared/release.js';
 import { randomUUID } from 'node:crypto';
-import { RESOURCES } from '../shared/config.js';
+import { REQUIRED_TECH, TECHS } from '../shared/research.js';
+import { researchAction, researchView, techIds, tickResearch } from './research.js';
+import { productionProfile, siteIndex, routeFactors } from '../shared/industry.js';
+import { specialize, settleTransition, livingConditions, scienceFunding, touristCity } from './industry.js';
+import { RESOURCES, buildingCost } from '../shared/config.js';
 import { makeWorld, expandWorld } from './world.js';
 import { migrateState, restoreState } from './state.js';
 import { configured } from './settings.js';
@@ -31,10 +35,11 @@ export class Game {
   constructor(state = createState()) { this.state = migrateState(state); initClock(this.state); this.state.settings=configured(state.settings); migrateStorage(this.state);
     this.state.tradeCredit ??= {};
     this.state.marketVersion = 1;
+    this.state.industryVersion = 1;
   }
   now() { return simulationTime(this); }
   get config(){return this.state.settings;}
-  buildingCost(type,level=1){return Object.fromEntries(Object.entries(this.config.buildings[type].cost).map(([k,v])=>[k,Math.ceil(v*this.config.economy.buildingCostMultiplier**(level-1))]));}
+  buildingCost(type,level=1){return buildingCost(type,level,this.config);}
   cityCost(level){return Object.fromEntries(Object.entries(this.config.rules.cityUpgradeCost??{money:450,wood:80,stone:90,iron:15}).map(([k,v])=>[k,v*level]));}
   inBounds(x,y){const {width,height,minX=0,minY=0}=this.state.world;return x>=minX&&y>=minY&&x<minX+width&&y<minY+height;}
   tile(x,y) { const {width,minX=0,minY=0}=this.state.world; return this.inBounds(x,y)?this.state.world.tiles[(y-minY)*width+x-minX]:undefined; }
@@ -109,7 +114,9 @@ export class Game {
     c.transportReserve=this.config.rules.defaultTransportReserve;c.constructionReserve=this.config.rules.defaultConstructionReserve;c.supplyThresholds={};c.transferRules=[];c.thresholds={};c.autoSupply=true;c.policy.players={};this.state.cities.push(c); this.claim(c);expandWorld(this.state.world,this.area(c.x,c.y,c.level).map(key=>{const [x,y]=key.split(',').map(Number);return {x,y};}),this.config.territory); this.log(`${user.username} 正在建立「${c.name}」`); return c.id;
   }
   build(user, {cityId,type,x,y}) {
-    const c=this.city(user,cityId); this.ready(c); const def=Object.hasOwn(this.config.buildings,type)?this.config.buildings[type]:null; if(!def) fail('未知建筑');
+    const c=this.city(user,cityId); this.ready(c); const def=Object.hasOwn(this.config.buildings,type)?this.config.buildings[type]:null; if(!def || typeof type!=='string') fail('未知建筑');
+    const tech=REQUIRED_TECH[type];
+    if(tech && !techIds(this,user.id).includes(tech))fail(`需先掌握${TECHS[tech].name[0]} / Requires ${TECHS[tech].name[1]}`);
     if(!Number.isInteger(x)||!Number.isInteger(y)||this.state.claims[`${x},${y}`]!==c.id) fail('建筑必须位于本城的势力范围');
     if(c.x===x&&c.y===y || c.buildings.some(b=>b.x===x&&b.y===y)) fail('该地块已有建筑');
     const tile=this.tile(x,y); if(['ocean','river','lake'].includes(tile.terrain)) fail('不能在水面建设');
@@ -136,7 +143,7 @@ export class Game {
     if ((expectedLevel!==undefined && expectedLevel!==b.level) || (expectedType!==undefined && expectedType!==b.type)) fail('建筑已变化，请重新确认 / Building changed');
     const rate=this.config.economy.demolishRefund;
     c.buildings=c.buildings.filter(v=>v.id!==b.id);
-    for(const [k,v] of Object.entries(this.buildingCost(b.type,b.level))) this.credit(c,k,v*rate,'construction');
+    for(const [k,v] of Object.entries(buildingCost(b.type,b.level,this.config,false))) this.credit(c,k,v*rate,'construction');
     this.log(`${c.name}：拆除${this.config.buildings[b.type].name}，返还比例 ${round(rate*100)}%`,user.id);
   }
   route(from,to){return findRoute(this,from,to);}
@@ -153,8 +160,13 @@ export class Game {
     }
     if (route) options.push({...route,mode:'road',seconds:this.config.economy.freightBaseSeconds+route.distance*this.config.economy.freightSeconds,feeMultiplier:1});
     if (!options.length) fail('运输路线被禁运封锁');
-    for(const r of options){const fast=r.mode!=='road',t=this.config.transport;r.unitsPerWorker=this.config.economy.unitsPerWorker*(fast?t[`${r.mode}LoadMultiplier`]:1);r.workers=Math.max(1,Math.ceil(amount/r.unitsPerWorker));
-      r.fee=Math.ceil(r.distance*this.config.economy.freightDistance*r.feeMultiplier+amount*this.config.economy.freightAmount*(fast?t.fastCargoFeeMultiplier:1)+(fast?t[`${r.mode}BaseFee`]:0))+Object.values(r.tolls).reduce((n,rate)=>n+(cargo?cargoToll(this,cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100)),0);
+    const known=techIds(this,from.owner);
+    for(const r of options){
+      const factors=routeFactors(from,r.mode,known);
+      r.seconds*=factors.time;
+      const fast=r.mode!=='road',t=this.config.transport;r.unitsPerWorker=this.config.economy.unitsPerWorker*(fast?t[`${r.mode}LoadMultiplier`]:1);r.workers=Math.max(1,Math.ceil(amount/r.unitsPerWorker));
+      r.freight=Math.ceil(factors.fee*(r.distance*this.config.economy.freightDistance*r.feeMultiplier+amount*this.config.economy.freightAmount*(fast?t.fastCargoFeeMultiplier:1)+(fast?t[`${r.mode}BaseFee`]:0)));
+      r.fee=r.freight+Object.values(r.tolls).reduce((n,rate)=>n+(cargo?cargoToll(this,cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100)),0);
     }
     options.sort((a,b)=>(a.mode==='road')-(b.mode==='road')||a.seconds-b.seconds||a.fee-b.fee||a.workers-b.workers);
     for(const r of options){
@@ -185,7 +197,7 @@ export class Game {
     this.pay(payer,{money:quote.fee},'freight');if(quote.fuel){this.pay(from,{fuel:quote.fuel},'freight');this.pay(to,{fuel:quote.fuel},'freight');}
     for(const [cityId,rate] of Object.entries(quote.tolls)){const c=this.state.cities.find(c=>c.id===cityId);if(c)this.credit(c,'money',quote.cargo?cargoToll(this,quote.cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100),'toll');}
     payer.transportWorkers=(payer.transportWorkers||0)+workers;
-    const shipment={id:id(),from:from.id,to:to.id,owner:payer.owner,payer:payer.id,resource,amount,workers,fee:quote.fee,mode:quote.mode,fallbackReasons:quote.fallbackReasons,path:quote.path,departAt:now,arriveAt:now+Math.max(1,Math.ceil(quote.seconds))*1000,status:'transit'};this.state.shipments.push(shipment);return shipment;
+    const shipment={id:id(),from:from.id,to:to.id,owner:payer.owner,payer:payer.id,resource,amount,workers,fee:quote.fee,freight:quote.freight,mode:quote.mode,fallbackReasons:quote.fallbackReasons,path:quote.path,departAt:now,arriveAt:now+Math.max(1,Math.ceil(quote.seconds))*1000,status:'transit'};this.state.shipments.push(shipment);return shipment;
   }
   amount(n) { if(!Number.isFinite(n)||n<1||n>this.config.trade.maxAmount||!Number.isInteger(n)) fail('数量须为服务器范围内的正整数'); }
   action(user,action,p={}) {
@@ -217,6 +229,8 @@ export class Game {
     if(action==='quoteCargo')return quoteCargo(this,user,p);
     if(this.state.paused && !['message','botSettings','botPause','botEdit','botAdd','botSteward'].includes(action)) fail('世界已暂停，请等待管理员恢复');
     if (typeof action === 'string' && action.startsWith('bot')) return botAction(this,user,action,p);
+    if(action==='specialize')return specialize(this,user,p);
+    if(researchAction(this,user,action,p))return;
     if(['plan','dispatchCargo','flag'].includes(action))return expansionAction(this,user,action,p);
     if(['saveAutomationTemplate','applyAutomationTemplate','deleteAutomationTemplate'].includes(action))return templateAction(this,user,action,p);
     if(territoryAction(this,user,action,p)||politicsAction(this,user,action,p)||railAction(this,user,action,p)||featureAction(this,user,action,p))return;
@@ -242,6 +256,7 @@ export class Game {
   }
   simulate(now,elapsed) {
     const s=this.state,dt=elapsed/this.config.rules.cycleSeconds;
+    const campuses=[];
     const openingStocks=new Map(s.cities.map(c=>[c.id,{...c.stock}]));
     if(now>=s.shop.refreshAt)restock(this,now);
     // Resolve simultaneous tick completions by their actual completion time.
@@ -253,11 +268,16 @@ export class Game {
       for(const b of c.buildings)if(b.readyAt&&now>=b.readyAt){b.readyAt=null;if(b.upgrading){b.level++;b.upgrading=false;}this.log(`${c.name}：${this.config.buildings[b.type].name}施工完成`,c.owner);}
 
       const before={...c.stock}, labor=Math.min(1,Math.max(0,this.operatingWorkers(c) / Math.max(1,this.operatingDemand(c))));c.efficiency=labor;
-      const grid=startPower(this,c,dt);
+      settleTransition(this,c,now);
+      const known=techIds(this,c.owner),index=siteIndex(c),operations=new Map();
+      const grid=startPower(this,c,dt,known.includes('nuclear')?1.25:1);
+      let school=0,lab=0;
       const active=c.buildings.filter(b=>!b.readyAt).map(building=>({building,def:this.definition(building)}));
       active.sort((a,b)=>Number(!!b.def.output.power)-Number(!!a.def.output.power));
       let comfort=this.config.economy.baseComfort,education=0,housing=this.config.economy.housing;
-      for(const {building:b,def} of active){let scale=b.level*labor;const tile=this.tile(b.x,b.y);scale*=this.config.terrains[tile.terrain].bonus[b.type==='vegetableFarm'?'farm':b.type]||(def.mine?this.config.terrains[tile.terrain].bonus.mine:1)||1;if(['farm','vegetableFarm'].includes(b.type)&&this.nearWater(b.x,b.y))scale*=1+this.config.economy.waterFarmBonus;
+      for(const {building:b,def:base} of active){
+        const {def,emission}=productionProfile(c,b,base,known,index);
+        let scale=b.level*labor;const tile=this.tile(b.x,b.y);scale*=this.config.terrains[tile.terrain].bonus[b.type==='vegetableFarm'?'farm':b.type]||(def.mine?this.config.terrains[tile.terrain].bonus.mine:1)||1;if(['farm','vegetableFarm'].includes(b.type)&&this.nearWater(b.x,b.y))scale*=1+this.config.economy.waterFarmBonus;
         const input={...def.input};
         const watts=(def.power||0)+(input.power||0);delete input.power;
         for(const [k,v]of Object.entries(input))if(v*scale*dt>0)scale=Math.min(scale,(c.stock[k]||0)/(v*dt));
@@ -267,6 +287,10 @@ export class Game {
           recordStock(this,c,'power',-supplied,'input');
         }
         for(const [k,v]of Object.entries(input)){
+          if(k==='money'){
+            this.pay(c,{money:Math.min(c.stock.money,v*scale*dt)},'nuclearFuel');
+            continue;
+          }
           const opening=c.stock[k];c.stock[k]=round(Math.max(0,opening-v*scale*dt));
           recordStock(this,c,k,c.stock[k]-opening,'input');
         }
@@ -274,9 +298,20 @@ export class Game {
           if(k==='power')grid.generate(v*scale*dt);
           else this.credit(c,k,v*scale*dt,'output');
         }
-        const powerDemand=((def.power||0)+(def.input?.power||0))*b.level;if(powerDemand>0&&scale>0&&dt>0){b.poweredAt=now;b.poweredLevel=b.level;b.poweredDemand=powerDemand;}else delete b.poweredAt;
-        const operation=b.level?scale/b.level:0;comfort+=(def.comfort||0)*b.level*Math.min(1,operation);education+=(def.education||0)*b.level*Math.min(1,operation);housing+=(def.housing||0)*b.level;
+        const powerDemand=((base.power||0)+(base.input?.power||0))*b.level;if(powerDemand>0&&scale>0&&dt>0){b.poweredAt=now;b.poweredLevel=b.level;b.poweredDemand=powerDemand;}else delete b.poweredAt;
+        const operation=Math.min(1,scale/b.level);
+        operations.set(b,operation);
+        if(emission && dt>0)b.emission=round(emission*b.level*operation);
+        if(b.type==='school')school+=b.level*operation;
+        if(b.type==='laboratory')lab+=b.level*operation;
+        comfort+=def.comfort*b.level*operation;
+        education+=def.education*b.level*operation;
+        housing+=def.housing*b.level;
       }
+      const funded=scienceFunding(this,c,dt,school);
+      if(funded)education*=1.2;
+      if(s.research?.[c.owner]?.active?.cityId===c.id)campuses.push({city:c,school,lab,funded});
+      comfort+=livingConditions(c,index,operations);
       let fulfilled=0,classes=0;
       for(const [k,rate]of Object.entries(this.config.needs)){
         const need=c.population*rate*dt,available=k==='power'?grid.supply(need):c.stock[k]||0;
@@ -289,10 +324,13 @@ export class Game {
       grid.settle();
       const meatNeed=c.population*this.config.economy.meatRate*dt,meat=Math.min(c.stock.meat,meatNeed);const previousMeat=c.stock.meat;c.stock.meat=round(c.stock.meat-meat);recordStock(this,c,'meat',c.stock.meat-previousMeat,'consume');if(meatNeed>0)comfort+=this.config.economy.meatComfort*meat/meatNeed;
       comfort-=Math.max(0,c.population-housing)*this.config.economy.overcrowdingPenalty; c.comfort=round(Math.max(0,Math.min(100,comfort)));c.education=round(education);c.housing=housing;
-      const growth=c.comfort>=this.config.economy.comfortGrowth&&c.population<housing?Math.min(housing-c.population,c.population*this.config.economy.growthRate*(c.comfort/70)*dt):c.comfort<this.config.economy.comfortDecline?-c.population*this.config.economy.declineRate*((this.config.economy.comfortDecline-c.comfort)/this.config.economy.comfortDecline)*dt:0;
+      const growth=c.comfort>=this.config.economy.comfortGrowth&&c.population<housing?Math.min(housing-c.population,c.population*this.config.economy.growthRate*(c.comfort/70)*dt*(touristCity(c)?1.25:1)):c.comfort<this.config.economy.comfortDecline?-c.population*this.config.economy.declineRate*((this.config.economy.comfortDecline-c.comfort)/this.config.economy.comfortDecline)*dt:0;
       c.population=Math.max(this.config.rules.minPopulation,round(c.population+growth));settleBudget(this,c,dt);
       c.rates=Object.fromEntries(Object.keys(RESOURCES).map(k=>[k,dt?round(((c.stock[k]||0)-(before[k]||0))/dt):0]));
     }
+    // Apply discoveries together after production. City order must not decide
+    // which factories get an extra tick of a newly discovered technology.
+    for(const {city,school,lab,funded} of campuses)tickResearch(this,city,elapsed,school,lab,funded?1.3:1);
     for(const sh of s.shipments)if(sh.status==='transit'&&now>=sh.arriveAt){
       settleCargo(this,sh);
       recordDelivery(this,s.cities.find(c=>c.id===sh.to));
@@ -308,9 +346,9 @@ export class Game {
     this.state.offers=this.state.offers.filter((o,i,a)=>o.status==='open'||i>=a.length-this.config.trade.history);
   }
   view(user,worldToken) {
-    return { version:VERSION,bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:shopView(this),
+    return { version:VERSION,research:researchView(this,user),bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:shopView(this),
       trades:(this.state.trades||[]).filter(t=>t.sellerOwner===user.id||t.buyerOwner===user.id),tradeCredit:this.state.tradeCredit,
-      cities:this.state.cities.map(c=>c.owner===user.id||user.role==='root'?{...c,territoryCapacity:territoryCapacity(c),territoryUsed:Object.values(this.state.claims).filter(v=>v===c.id).length,capacity:this.capacity(c),...storageView(this,c),workers:this.workers(c),workerDemand:this.demand(c),operatingDemand:this.operatingDemand(c),constructionBusy:this.constructionBusy(c),constructionAvailable:this.constructionAvailable(c),availableWorkers:Math.max(0,this.available(c)),transportAvailable:this.transportAvailable(c),supplyLimits:Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(this,c,k)])),saleLimits:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,saleLimit(this,c,k)]))}:{id:c.id,owner:c.owner,ownerName:c.ownerName,name:c.name,x:c.x,y:c.y,level:c.level,population:c.population,policy:c.policy,salePrice:c.salePrice,readyAt:c.readyAt,buildings:c.buildings.map(({id,type,x,y,level,readyAt})=>({id,type,x,y,level,readyAt}))}),
+      cities:this.state.cities.map(c=>c.owner===user.id||user.role==='root'?{...c,territoryCapacity:territoryCapacity(c),territoryUsed:Object.values(this.state.claims).filter(v=>v===c.id).length,capacity:this.capacity(c),...storageView(this,c),workers:this.workers(c),workerDemand:this.demand(c),operatingDemand:this.operatingDemand(c),constructionBusy:this.constructionBusy(c),constructionAvailable:this.constructionAvailable(c),availableWorkers:Math.max(0,this.available(c)),transportAvailable:this.transportAvailable(c),supplyLimits:Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(this,c,k)])),saleLimits:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,saleLimit(this,c,k)]))}:{id:c.id,owner:c.owner,ownerName:c.ownerName,name:c.name,x:c.x,y:c.y,level:c.level,specialization:c.specialization,population:c.population,policy:c.policy,salePrice:c.salePrice,readyAt:c.readyAt,buildings:c.buildings.map(({id,type,x,y,level,readyAt})=>({id,type,x,y,level,readyAt}))}),
       offers:this.state.offers.filter(o=>o.status==='open'),contracts:contractView(this,user),
       shipments:this.state.shipments.filter(sh=>sh.owner===user.id||this.state.cities.some(c=>(c.id===sh.to||c.id===sh.from)&&c.owner===user.id)),events:this.state.events.filter(e=>!e.owner||e.owner===user.id||user.role==='root').slice(0,40) };
   }

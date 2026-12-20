@@ -19,3 +19,57 @@
 .eco-summary span { color:var(--muted); font-size:13px; }
 .eco-summary b { display:block; color:var(--accent); font-size:clamp(15px,3.5vw,20px); }
 #offline-report::before { content:''; display:block; width:16px; height:16px; margin-inline:2px 3px; border:2px solid; border-radius:50%; background:linear-gradient(currentColor,currentColor) 50% 2px/2px 6px no-repeat,linear-gradient(currentColor,currentColor) 7px 50%/4px 2px no-repeat; box-sizing:content-box; }
+
+.warehouse-item[data-eco-chain] {
+  padding: 0;
+  min-height: 28px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 4px;
+}
+#dialog:has(.production-chain) { width: min(680px,94vw); }
+.production-chain h3 { margin: 16px 0 6px; }
+.production-chain h2:focus { outline: none; }
+.production-chain .trade-filter button { display: inline-flex; align-items: center; gap: 6px; }
+.chain-recipe {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);
+  gap: 4px;
+  align-items: center;
+  padding: 9px 4px;
+  border-block: 1px solid var(--line);
+  background-color: #fffdf5;
+  font-size: 14px;
+  text-align: center;
+}
+.chain-recipe + .chain-recipe { border-top: 0; }
+.chain-arrow { color: var(--muted); font-size: 20px; }
+.chain-plant, .chain-materials { display: grid; justify-items: center; gap: 2px; }
+.chain-plant canvas { width: 48px; height: 48px; image-rendering: pixelated; }
+.chain-plant small { font-size: 12px; color: var(--muted); }
+.chain-plant small.known { color: var(--accent); }
+.chain-materials :is(button,strong,.chain-money) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px;
+}
+.chain-materials button { text-decoration: underline dotted; text-underline-offset: 4px; }
+.chain-materials strong { background: #f7ebc7; border-radius: 5px; }
+.production-chain .resource-icon { width: 21px; height: 21px; flex: none; }
+.production-chain dl { margin: 0; font-size: 14px; }
+.production-chain dl > div { display: flex; padding-block: 6px; border-top: 1px solid var(--line); }
+.production-chain dt { flex: 0 0 max(5em,22%); font-weight: 700; }
+.production-chain dd { margin-left: 10px; }
+.chain-count { white-space: nowrap; }
+@media(max-width: 540px) {
+  .production-chain .trade-filter button { font-size: 13px; padding: 6px; gap: 4px; }
+  .chain-recipe { gap: 2px; font-size: 13px; }
+  .chain-plant canvas { width: 36px; height: 36px; }
+  .chain-arrow { font-size: 15px; }
+  .chain-materials :is(button,strong,.chain-money) { flex-wrap: wrap; justify-content: center; gap: 2px; padding: 4px 0; font-size: 13px; }
+  .production-chain .resource-icon { width: 18px; height: 18px; }
+}

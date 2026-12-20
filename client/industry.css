@@ -1,0 +1,33 @@
+.industry-summary,.industry-change {
+  display:flex;align-items:center;gap:14px;border:1px solid #b0c2a0;border-radius:9px;
+  background:#ebf2d9;padding:12px 16px;line-height:1.5;
+}
+.industry-summary { flex-wrap:wrap; font-size:14px; }
+.industry-summary dl {margin:0 0 0 auto;display:flex;gap:16px;text-align:center}
+.industry-summary dt {font-size:13px;color:#465845}
+.industry-summary dd {font-size:18px;font-weight:750;margin:0}
+.industry-summary dl div:nth-child(3) dd,.industry-gain,.industry-links {color:#14604e}
+.industry-summary dl div:last-child dd {color:#9a412d}
+.industry-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.industry-list .industry-choice {
+  display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;position:relative;
+  padding:14px;text-align:left;line-height:1.5;font-weight:500;color:var(--ink);
+  border-radius:8px;border:1px solid #d5c299;background:#fffcf0;box-shadow:0 2px #ddcba7;
+}
+.industry-list .industry-choice.active {border:2px solid #28745a;background:#edf5e4;padding:13px}
+.industry-list .industry-choice:enabled:hover {border-color:#99621b;background:#fff0c8}
+.industry-choice strong {font-size:16px;display:block;padding-inline-end:80px}
+.industry-cost,.industry-gain {display:block;margin-top:4px}
+.industry-cost {color:#79532a;font-size:13px}
+.industry-review {position:absolute;right:12px;top:14px;font-size:13px;color:var(--accent);font-weight:700}
+.industry-choice:disabled:not(.active) .industry-review { color:var(--muted) }
+.industry-links {display:block;margin-top:6px;line-height:1.55;font-weight:600;font-size:13px}
+@media(max-width:820px) {
+  .industry-list {grid-template-columns:1fr}
+  .industry-summary dl {margin:0;width:100%;justify-content:space-between;gap:5px}
+  .industry-list .industry-choice {gap:8px;padding:11px}
+  .industry-list .industry-choice.active {padding:10px}
+  .industry-list .industry-choice canvas {width:38px!important;height:38px!important}
+  .industry-summary {gap:9px}
+  .industry-summary>div {flex:1}
+}

@@ -56,13 +56,13 @@ export function ensureRoom(game, city, cargo) {
 
 // A dispatch interval is a fraction of a production cycle. Use generated power first,
 // drawing from the battery only as each eligible consumer requests a shortfall.
-export function startPower(game, city, dt) {
+export function startPower(game, city, dt, speed = 1) {
   const battery = game.config.buildings.battery;
   const levels = city.buildings.reduce((sum, b) => sum + (b.type === 'battery' && (!b.readyAt || b.upgrading) ? b.level : 0), 0);
   const capacity = game.capacity(city, 'power'), stored = city.stock.power;
   // Existing excess (including saves predating batteries) is spendable, never replenished.
   const excess = Math.max(0, stored - capacity);
-  const drawable = Math.min(stored, excess + battery.dischargeRate * levels * dt);
+  const drawable = Math.min(stored, excess + battery.dischargeRate * speed * levels * dt);
   const available = excess + (drawable - excess) * battery.dischargeEfficiency;
   let generated = 0, demand = 0, supplied = 0, discharged = 0;
   return {
@@ -78,7 +78,7 @@ export function startPower(game, city, dt) {
     settle() {
       if (!dt) return;
       const surplus = Math.max(0, generated - supplied);
-      const charge = discharged > 0 ? 0 : Math.min(surplus, battery.chargeRate * levels * dt, game.room(city, 'power') / battery.chargeEfficiency);
+      const charge = discharged > 0 ? 0 : Math.min(surplus, battery.chargeRate * speed * levels * dt, game.room(city, 'power') / battery.chargeEfficiency);
       const charged = charge * battery.chargeEfficiency;
       const draw = Math.min(excess, discharged) + Math.max(0, discharged - excess) / battery.dischargeEfficiency;
       city.stock.power = Math.max(0, Math.round((stored + charged - draw) * 1e6) / 1e6);

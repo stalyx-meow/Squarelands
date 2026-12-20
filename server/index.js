@@ -29,6 +29,9 @@ if(saved && !previousWorld.storageVersion) {
 if (saved && previousWorld.storageVersion && !previousWorld.marketVersion) {
   db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v220-${Date.now()}.sqlite`));
 }
+if (saved && previousWorld.marketVersion && !previousWorld.industryVersion) {
+  db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v230-${Date.now()}.sqlite`));
+}
 const game=new Game(previousWorld??createState());
 restartClock(game.state);
 const save=()=>db.prepare('INSERT INTO saves (id,state) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state').run(JSON.stringify(game.state));

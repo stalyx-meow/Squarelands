@@ -6,11 +6,11 @@ Found a city, refine ore, grow food and connect industrial centers by rail and a
 
 [简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Roadmap (Chinese)](docs/NEXT_STEPS.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
 
-## 2.2.0 · Free trade
+## 2.3.0 · Industrial development
 
-Open **Trade → Shop → Compare** to compare landed costs and delivery times or check price history for an hour, day or week. Post bids, fill orders in batches, review supplier records and renew contracts by mutual agreement. The shop keeps emergency grain and water available.
+Build and power a school and a laboratory in one city. Open **City → Research** and start with Smelting to unlock steelworks, machinery factories and chip fabs in sequence. Trace inputs in **Storage → Production chains**, import finished goods or trade permanent licenses under **Research → Licensing**. The energy branch unlocks nuclear plants and faster battery charging and discharging.
 
-Independent AI factions can trade, sign supply agreements, upgrade cities and unlock adjacent land. City stewards stay within your permissions and budget. Back up your world before upgrading. Existing contracts retain their delivery terms.
+At level 3, open **City → Specialization** to choose one of seven paths. The first choice is free. Changing paths costs 300 funds and takes 90 simulation seconds. A blast furnace next to an iron mine produces 15% more. Clustered factories raise emissions, so keep homes near services and away from smokestacks. Construction previews show bonuses and emissions. Independent AI factions choose layouts and research based on eight development preferences.
 
 ## Download the full game
 
@@ -59,11 +59,11 @@ In Windows PowerShell, run `$env:HOST="0.0.0.0"` and `$env:TCP_HOST="127.0.0.1"`
 
 ## Rules
 
-City upgrades expand claim capacity; tiles must be claimed manually. Default max level is five. Builder/freight reserves default to four each. Refine ores into ingots and oil into fuel. Residents consume several everyday goods. Storage is per resource, money uncapped. Automatic restock defaults to 5% of capacity, sale retention to 95%; customize/disable by resource. Recurring transfers are available.
+City upgrades expand claim capacity. Claim tiles manually. Default max level is five. Builder/freight reserves default to four each. Refine ores into ingots and oil into fuel. Residents consume several everyday goods. Fresh goods share cold storage. Other goods have separate limits. Funds are uncapped. Automatic restock defaults to 5% of capacity, sale retention to 95%. Adjust or disable each threshold per resource. Recurring transfers are available.
 
 Rail carries 250 units per worker, air 500, normal freight 50. Eligible affordable rail/air with enough crew takes priority. Rail favors short trips, air long trips, crossing at about 50 equal-distance tiles. Rail has a separate layer and supports owned water tiles. Stations/airports directly access city inventory; both endpoints need operating facilities. Railway must connect station tiles; air needs fuel. Normal freight shows dispatch-time fallback reasons.
 
-Alliances support invitations, applications and approval, removal, departure, administrators, internal discounts/tariffs and external embargoes. Broadcasts are public, whispers private, alliance chat current-member-only. Freight visibility is restricted to participants, including root. Root can edit accounts, tiles and buildings, and adjust 439 world settings.
+Alliances support invitations, applications and approval, removal, departure, administrators, internal discounts/tariffs and external embargoes. Broadcasts are public, whispers private, alliance chat current-member-only. Freight visibility is restricted to participants, including root. Root can edit accounts, tiles and buildings, and adjust world settings.
 
 ## Development and optional desktop apps
 
@@ -76,6 +76,6 @@ Alliances support invitations, applications and approval, removal, departure, ad
 
 The server stores accounts and world state in `game.sqlite`. The command line uses `data/` by default. The graphical console uses a separate world folder. Check the folder when reusing an existing save and run only one server per database.
 
-The current version retains schema 2. Stop the server and back up the entire world directory before upgrading. Keep existing `backup-before-v130-*.sqlite` files. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
+The current version retains schema 2. Loading a 2.2 world creates a `backup-before-v230-*.sqlite` file on first migration. Existing buildings keep running. Stock starts at zero for the three new industrial goods. Stop the server and back up the entire world directory before upgrading. Keep existing `backup-before-v130-*.sqlite` files. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
 
 The source code is available under the [MIT license](LICENSE).

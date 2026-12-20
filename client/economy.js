@@ -1,8 +1,30 @@
 import { RESOURCES } from '../shared/config.js';
+import { buildingDefinition } from '../shared/building-stats.js';
+import { productionChain } from './production-chain.js';
 
 export function depletion(amount, rate, seconds) {
   if (amount <= 0) return 0;
   return rate < 0 ? Math.ceil(amount * seconds / -rate) : null;
+}
+
+// At zero stock the net rate can be zero too. Keep warning if a plant still needs it.
+export function stockWarnings(city, settings) {
+  const demanded = new Set(Object.keys(settings.needs).filter(k => settings.needs[k] > 0));
+  for (const b of city.buildings) {
+    if (b.readyAt) continue;
+    const { input } = buildingDefinition(settings.buildings[b.type], b);
+    for (const [key,n] of Object.entries(input)) if (n > 0) demanded.add(key);
+  }
+  const seconds = settings.rules.cycleSeconds;
+  const low = new Set();
+  for (const [key,amount] of Object.entries(city.stock)) {
+    if (key === 'power' || key === 'money') continue;
+    const time = depletion(amount, city.rates[key], seconds);
+    if (time !== null && time <= 3 * seconds && (time > 0 || demanded.has(key))) low.add(key);
+  }
+  if (city.specialization === 'science' && city.buildings.some(b => b.type === 'school' && !b.readyAt)
+      && (city.scienceCycles || 0) <= 3 && city.stock.chips < 1) low.add('chips');
+  return low;
 }
 
 export function summarize(periods) {
@@ -33,13 +55,15 @@ export function installEconomy({ $, getState, current, language, escape, act, op
   function inventory(city) {
     const panel = $('#inventory-panel');
     if (!panel.querySelector('.warehouse-capacity') || panel.querySelector('.eco-forecast')) return;
-    const seconds = getState().settings.rules.cycleSeconds;
+    const { settings } = getState();
+    const seconds = settings.rules.cycleSeconds;
+    const low = stockWarnings(city, settings);
     const alerts = [];
     for (const row of panel.querySelectorAll('.warehouse-row[data-resource]')) {
       const key = row.dataset.resource;
       if (key === 'power') continue;
       const time = depletion(city.stock[key], city.rates[key], seconds);
-      const urgent = time !== null && time <= seconds * 3 && (time > 0 || getState().settings.needs[key] > 0);
+      const urgent = low.has(key);
       if (urgent) alerts.push(title(key));
       const label = time === null ? t('未减少','Steady') : time === 0 ? t('已耗尽','Empty') : '≈ ' + duration(time);
       row.querySelector('.warehouse-rate').insertAdjacentHTML('beforeend', `<small class="eco-eta ${urgent ? 'eco-down' : ''}" data-no-i18n>${label}</small>`);
@@ -47,15 +71,31 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     panel.querySelector('.warehouse-capacity').insertAdjacentHTML('afterend', `<div class="eco-forecast" data-no-i18n>
       <span>${t('按当前净消耗估算剩余时间，不计之后的补货。','Time left at the current net consumption rate, excluding future restocks.')}
       ${alerts.length ? `<b class="eco-down">${t('三周期内短缺','Low within three cycles')} · ${alerts.join(' / ')}</b>` : ''}</span>
+      <button class="outline" data-eco-chain>${t('生产关系图','Production chains')}</button>
       <button class="outline" data-eco-flows>${t('库存变化','Stock changes')}</button>
       <button class="outline" data-eco-book>${t('城市损益表','City finances')}</button></div>`);
     panel.querySelector('[data-eco-flows]').onclick = () => stockFlows(city.id);
     panel.querySelector('[data-eco-book]').onclick = () => finances(city.id);
+    for (const button of panel.querySelectorAll('[data-eco-chain]')) {
+      button.onclick = () => showChain(button.dataset.ecoChain || 'steel');
+    }
+  }
+  function showChain(key) {
+    const city = current();
+    if (!city) return;
+    openDialog(productionChain(getState(), city, key, t, format));
+    const diagram = $('.production-chain');
+    diagram.onclick = event => {
+      const button = event.target.closest('[data-chain-link],[data-chain-resource]');
+      if (button) showChain(button.dataset.chainLink || button.dataset.chainResource);
+    };
+    diagram.querySelector('h2').focus({preventScroll:true});
   }
   function stockFlows(id, previous = false) {
     const book = getState().economy.books[id];
     if(!book) return;
     const reasons = {output:t('生产','Produced'), input:t('原料与用电','Inputs'), consume:t('居民消费','Residents'),
+      research:t('科研','Research'), science:t('科技城投入','Science funding'),
       loss:t('仓满损耗与弃电','Overflow and energy losses'), transfer:t('运输','Shipments'), freight:t('机场用油','Airport fuel'),
       shop:t('官方商城','Shop'), trade:t('贸易','Trade'), escrow:t('挂单与撤回','Listings'), autoSale:t('自动出售','Auto sales'), construction:t('建设与拆除','Construction')};
     const rows=Object.entries((previous ? book.lastFlows : book.flows) || {});
@@ -72,6 +112,9 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     const periods = range === 'total' ? [book.total] : range === 'current' ? [book.current] : book.recent.slice(0, 6).concat(book.current);
     const { income, expense, net, rows } = summarize(periods);
     const categories = {
+      nuclearFuel:t('核燃料服务费','Nuclear fuel service'),
+      research:t('科研','Research'), license:t('技术授权','Technology licenses'), specialize:t('城市转型','City transition'),
+      tourism:t('旅游','Tourism'), commerce:t('贸易服务','Trade services'), science:t('科技城投入','Science funding'),
       maintenance:t('建筑维护','Maintenance'), services:t('公共服务','Public services'),
       tax: t('居民税收','Taxes'), shop: t('官方商城与自动出售','Shop and auto sales'), trade: t('玩家贸易','Player trades'),
       construction: t('建设与拆除','Construction'), escrow: t('合约托管与赔付','Escrow and claims'), freight: t('运输费用','Freight'),

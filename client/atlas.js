@@ -753,6 +753,99 @@ function refinery(r) {
   r(15,20,2,5,ink);
 }
 
+function steelworks(r) {
+  chimney(r,4,4);
+  chimney(r,13,6);
+  box(r,2,14,28,14,'#a44f3e',wood);
+  box(r,1,12,30,5,steel,slate);
+  // Rolling mill with a hot billet coming out of the furnace.
+  box(r,4,17,12,11,'#ef7834','#932d32');
+  r(6,19,7,8,'#732e38');
+  r(7,21,20,5,ink);
+  r(8,22,18,3,'#ee5731');
+  r(8,22,12,2,'#ffac26');
+  r(8,22,6,1,'#fff296');
+  for(const x of [15,20,25]) box(r,x,24,5,5,shine,steel);
+  motif(r,19,8,['###########','#wwwwwwllm#','####llmm###','...#llmm#..','...#llmm#..',
+    '...#llmm#..','####llmm###','#wwwwwwllm#','###########']);
+}
+
+function machineFactory(r) {
+  // Sawtooth roof, high windows and a brass gear.
+  box(r,3,13,26,15,steel,slate);
+  for(const x of [3,12,21]){
+    for(let y=0;y<9;y++){
+      r(x+8-y,5+y,y+1,1,ink);
+      if(y>=2)r(x+9-y,5+y,y-1,1,'#d57835');
+    }
+    box(r,x,13,9,6,shine,steel);
+    r(x+2,14,3,2,white);
+  }
+  r(5,20,21,5,ink);
+  for(const x of [6,10,19,23])r(x,21,3,3,brass);
+  motif(r,9,12,['.....####.....','..##.#yy#.##..','.#yy##yy##yg#.','.#yygyyyyyyg#.',
+    '..#gyywwyyg#..','###yyw##wyg###','#yywy#dd#yygg#','#ygyy#dd#yygg#',
+    '###gyw##yyg###','..#gyyyyygg#..','.#ygyyyggggg#.','.#yg##gg##gg#.',
+    '..##.#gg#.##..','.....####.....']);
+}
+
+function chipFab(r) {
+  for(const x of [5,17]){
+    box(r,x,5,10,9,shine,steel);
+    for(const y of [7,9])r(x+2,y,5,1,slate);
+  }
+  box(r,2,11,28,17,white,steel);
+  r(3,12,26,4,'#278b84');
+  for(const x of [4,24])box(r,x,18,4,7,'#63cfe4',slate);
+  for(const p of [12,15,18]){
+    r(p,9,2,18,brass);
+    r(7,p+2,18,2,brass);
+  }
+  box(r,9,11,14,14,'#47bc95','#206957');
+  box(r,12,14,8,8,steel,slate);
+  r(13,15,4,1,shine);
+  r(13,15,1,3,white);
+  r(19,21,2,2,ivory);
+}
+
+function laboratory(r) {
+  box(r,4,14,24,14,white,steel);
+  roof(r,1,7,30,11,greenRoof);
+  for(const x of [6,23])box(r,x,19,4,6,'#62cce9',slate);
+  box(r,12,20,8,8,'#278b84',slate);
+  r(15,21,1,6,ink);
+  r(16,24,1,1,brass);
+  // Flask with a narrow neck and a foaming blue reagent.
+  motif(r,9,4,['.....b..l.....','...l...b......','....######....','....#wwll#....',
+    '....#wllm#....','....#wllm#....','....#wllm#....','...#wwlllm#...','..#wwlllllm#..',
+    '..#wlbbllbm#..','.#wlbbbbbbbm#.','.#wbbbwbbbbm#.','#wlbbbbbbdbbm#',
+    '#wbbwbbbbddbm#','#wbbbbbbbdddm#','#llbbbbbddddm#','.#lllllllllm#.','.############.']);
+}
+
+function nuclearPlant(r) {
+  // A turquoise cooling tower behind a domed containment building.
+  for (const [x,y] of [[17,3],[20,2],[24,1]]) r(x,y,6,3,white);
+  for(let y=0;y<22;y++){
+    const inset=Math.floor(Math.sin(y*Math.PI/21)*3);
+    r(14+inset,y+6,16-2*inset,1,ink);
+    r(15+inset,y+6,14-2*inset,1,steel);
+    r(15+inset,y+6,9-inset,1,shine);
+    r(16+inset,y+6,2,1,white);
+  }
+  box(r,13,4,18,5,'#44c8b1','#158579');
+  r(15,5,10,1,shine);
+  box(r,2,14,17,14,shine,steel);
+  motif(r,2,7,['......#####......','....##wlllm##....','..##wwlllllmm##..',
+    '.#wwwwllllllmmm#.','.#wwllllllllmmm#.','#wwllllllllllmmm#',
+    '#wwllllllllllmmm#','#llmmmmmmmmmmmmm#']);
+  box(r,1,15,20,4,'#42ac94','#23756b');
+  box(r,16,20,15,8,steel,slate);
+  for (const x of [18,22,26]) r(x,22,3,2,white);
+  motif(r,4,14,['...#######...','..#yyyyyyg#..','.#yy#yyy#yg#.','#yy###y###yg#',
+    '#y####y####g#','#yyyyy#yyyyg#','#yyyy###yyyg#','#yyyyy#yyyyg#',
+    '.#yyy###yyg#.','.#yy#####gg#.','..#ggggggg#..','...#######...']);
+}
+
 function storageFacility(r,type) {
   if (type==='oilTank'||type==='fuelTank'||type==='granary') {
     const grain=type==='granary', stripe=grain?brass:type==='oilTank'?slate:'#cf5537';
@@ -840,6 +933,11 @@ function architecture(r, type, colors, level) {
   else if (type==='waterworks') waterworks(r);
   else if (['battery','oilTank','fuelTank','granary','coldStorage','foodStorage'].includes(type)) storageFacility(r,type);
   else if (type==='refinery') refinery(r);
+  else if (type==='steelworks') steelworks(r);
+  else if (type==='machineFactory') machineFactory(r);
+  else if (type==='chipFab') chipFab(r);
+  else if (type==='laboratory') laboratory(r);
+  else if (type==='nuclearPlant') nuclearPlant(r);
   else if (type==='thermal'||type==='generator') powerPlant(r,type==='thermal');
   else if (type==='foodworks'||type==='textile') workshop(r,type==='foodworks');
   else if (Object.hasOwn(metals,type)) smelter(r,type);

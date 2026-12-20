@@ -1,15 +1,16 @@
-import { growthPlan } from './bot-growth.js';
+import { colonySupply, growthPlan, materialOrder, tradeQuote } from './bot-growth.js';
+import { focuses, focusOf, industrialBuildings, industrialSupply, researchPlan, siteValue } from './bot-industry.js';
 import { randomUUID } from 'node:crypto';
 import { blockers, closurePreview } from '../shared/abandon.js';
 import { payment, priceCents } from '../shared/money.js';
 import { alliancePrice } from '../shared/politics.js';
 import { inboundAmount } from './cargo.js';
-import { quoteMarket, shopCents } from './market.js';
+import { shopCents } from './market.js';
 
 // These players exist only in the simulation. No password, session or elevated role.
 const MAX_FACTIONS = 8;
 const MAX_DECISIONS = 4;
-const profiles = ['peaceful', 'farming', 'mining', 'industry', 'commercial', 'expansion'];
+const profiles = Object.keys(focuses);
 const grants = ['care', 'buy', 'sell', 'production'];
 const empty = () => ({ enabled:false, stewardship:false, factions:{}, stewards:{} });
 const clock = game => game.now?.() ?? Date.now();
@@ -25,6 +26,7 @@ const treasury = (g, task, now) => {
 
 function review(game, f) {
   const s = game.state, cities = owned(game, f.id), ids = new Set(cities.map(c => c.id));
+  const research=s.research?.[f.id];
   const offers = s.offers.filter(o => o.owner === f.id && o.status === 'open');
   const contracts = s.contracts.filter(o => o.status === 'active' && (ids.has(o.buyer) || ids.has(o.seller)));
   const obligations = [...new Set(cities.flatMap(c => blockers(s, c)))];
@@ -32,6 +34,8 @@ function review(game, f) {
   const plots = Object.keys(s.claims).filter(k => ids.has(s.claims[k]));
   return {
     cities:cities.length, plots:plots.length, rails:plots.filter(k => s.rails[k]).length,
+    specializations:cities.map(c=>({name:c.name,direction:c.specialization})),
+    known:research?.known||[],project:research?.active?.techId,
     offers:offers.length, contracts:contracts.length, alliances:alliances.length, obligations,
     shipments:s.shipments.filter(t => t.status === 'transit' && [t.from,t.to,t.payer].some(id => ids.has(id))).length,
     escrow:contracts.reduce((sum,c) => sum + (ids.has(c.seller) ? c.collateral : c.escrow),0) +
@@ -139,6 +143,7 @@ export function botAction(game, user, action, p = {}) {
   }
   delete game.state.resettlements?.[f.id];
   delete game.state.cityManagers?.[f.id];
+  delete game.state.research?.[f.id];
   delete game.state.profiles[f.id];
   for (const c of game.state.cities) delete c.policy.players[f.id];
   for (const a of game.state.alliances) delete a.external[f.id];
@@ -170,8 +175,9 @@ function settlement(game, f, source) {
       if (['ocean','lake','river'].includes(tile.terrain)) continue;
       water ||= game.nearWater(a,b);
       score += 3 + (tile.deposit ? f.profile==='mining'?8:1 : 0) + (tile.terrain==='plain' && f.profile==='farming'?2:0);
+      if (!f.trade && tile.deposit==='iron') score+=12;
     }
-    if (water) score += 20;
+    if (water) score += 30;
     if (source) score -= (Math.abs(x-source.x)+Math.abs(y-source.y))/4;
     if (score > high) { high=score; best={x,y}; }
   }
@@ -189,27 +195,43 @@ function construction(game,c,f,budget) {
     const [x,y] = key.split(',').map(Number);
     return game.tile(x,y);
   }).filter(t => !(t.x===c.x && t.y===c.y) && !['ocean','lake','river'].includes(t.terrain) && !c.buildings.some(b => b.x===t.x && b.y===t.y));
-  const mining = plots.map(t => t.deposit).filter(Boolean);
   const options = [];
   const generates = c.buildings.some(b => game.definition(b).output.power);
-  if (!generates) options.push('wind','solar');
-  options.push('waterworks','farm');
-  if (c.population >= (c.housing ?? game.config.economy.housing)*.9) options.push('housing');
-  options.push('vegetableFarm');
-  if (f) {
-    const preferred = {
-      farming:['ranch','foodworks'], mining, industry:['textile','lumber','quarry'],
-      commercial:['lumber','quarry'], peaceful:['park','school'], expansion:['lumber','quarry']
-    };
-    options.push(...preferred[f.profile], 'lumber','quarry','textile',...mining);
+  // Without imports, keep the initial 45 iron for the first two city upgrades.
+  if (!generates) {
+    if (f && !f.trade) options.push('solar','wind');
+    else options.push('wind','solar');
   }
+  // Leave a margin for the next workshop. Do not spend the last workers on
+  // another factory if a growing population already needs a second generator.
+  const lowPower=f && c.powerBalance && c.powerBalance.generated<c.powerBalance.demand+2;
+  if (generates && lowPower) options.push('solar','wind');
+  options.push('waterworks','farm');
+  if (c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
+  options.push('vegetableFarm');
+  if (f && generates) options.push(...industrialBuildings(game,c,f,plots));
   for (const type of options) {
     const def = game.config.buildings[type];
-    if (!def || has(c,type) || game.available(c)<def.workers || !affordable(c,game.buildingCost(type),budget)) continue;
+    // Reserving the first two jobs is critical in a shrinking colony. Even
+    // a fully funded city cannot restore power if every worker is occupied.
+    if (f && !generates && !def?.output.power) continue;
+    const repeat=f && (type==='housing' || def?.output.power && lowPower);
+    const margin=f && def?.workers && !def.output.power ? 2 : 0;
+    if (!def || !repeat && has(c,type) || game.available(c)<def.workers+margin) continue;
     const suitable = plots.filter(t => (!def.deposit || t.deposit===def.deposit) && (!def.waterSource || game.nearWater(t.x,t.y)));
-    const score = t => (game.config.terrains[t.terrain].bonus[type]||1) - (t.deposit ? 1 : 0) - (!def.waterSource && !has(c,'waterworks') && game.nearWater(t.x,t.y)?3:0);
-    const tile = suitable.sort((a,b) => score(b)-score(a))[0];
-    if (tile) return {action:'build', params:{type,x:tile.x,y:tile.y}, cost:game.buildingCost(type).money||0};
+    if (!suitable.length) continue;
+    const cost=game.buildingCost(type);
+    if (!affordable(c,cost,budget)) {
+      if (f && (c.level>=2 || !generates && def.output.power)) {
+        const order=materialOrder(game,c,f,cost,budget-cost.money);
+        if (order) return order;
+      }
+      continue;
+    }
+    const score = t => (game.config.terrains[t.terrain].bonus[type]||1) - (t.deposit ? 1 : 0) -
+      (!def.waterSource && !has(c,'waterworks') && game.nearWater(t.x,t.y)?3:0) + (f?siteValue(c,type,t):0);
+    const {tile} = suitable.map(tile=>({tile,score:score(tile)})).sort((a,b)=>b.score-a.score)[0];
+    return {action:'build', params:{type,x:tile.x,y:tile.y}, cost:cost.money||0,goal:'construction'};
   }
 }
 
@@ -219,18 +241,6 @@ function conversion(game,c) {
     const b = c.buildings.find(b => !b.readyAt && b.type===(spare==='food'?'farm':'vegetableFarm'));
     if (b) return {action:'convertFarm',params:{buildingId:b.id},resource:need};
   }
-}
-
-// The buyer and supplier use the same public, delivered quote as the market UI.
-// Limit the number of route searches per decision, even on large worlds.
-function tradeQuote(game,c,offer,amount) {
-  const request = {cityId:c.id,resource:offer.resource,offerId:offer.id,amount};
-  try {
-    const [quote] = quoteMarket(game,{id:c.owner},request);
-    if (!quote || quote.error) return;
-    return {quote,params:{offerId:offer.id,amount,expectedTotal:quote.total,
-      expectedCents:quote.priceCents,expectedRemaining:offer.amount}};
-  } catch { return; } // No dispatchable route or warehouse room.
 }
 
 // Only independent factions may commit to future deliveries. Favor suppliers
@@ -327,8 +337,9 @@ function purchase(game,c,task,budget,f,now) {
   }
 }
 
-function surplus(game,c,task,now,budget,difficulty) {
+function surplus(game,c,task,now,budget,f) {
   const {prices,trade} = game.config, state = game.state;
+  const difficulty=f?.difficulty??3;
   const open = state.offers.filter(o => o.owner===c.owner && o.status==='open');
   // Sell only local output. Keep stock for our own needs and seller commitments.
   const products = new Set(c.buildings.filter(b => !b.readyAt).flatMap(b => Object.keys(game.definition(b).output)));
@@ -338,7 +349,8 @@ function surplus(game,c,task,now,budget,difficulty) {
     if (state.contracts.some(ct=>ct.status==='active' && ct.seller===c.id && ct.resource===k)) continue;
     const listings = open.filter(o => o.resource===k && o.cityId===c.id);
     if (listings.some(o=>o.kind!=='spot')) continue;
-    const reserve = Math.max(60,12*demand(game,c,k),c.supplyThresholds[k]||0, ['wood','stone'].includes(k)?140:0);
+    const buffer=f && {steel:12,machinery:6,chips:2}[k];
+    const reserve = Math.max(buffer??60,(buffer?3:12)*demand(game,c,k),c.supplyThresholds[k]||0, ['wood','stone'].includes(k)?140:0);
     const spare = Math.floor(c.stock[k]-reserve);
     if (spare<1) continue;
     const bids = state.offers.filter(o=>o.kind==='bid' && o.status==='open' && o.owner!==c.owner && o.resource===k)
@@ -377,21 +389,39 @@ function choose(game,f,c,task,now) {
   }
   if (now >= (task.tradeAt||0) && (buy || sell)) {
     task.tradeAt = now+30000;
-    const plan = buy && purchase(game,c,task,budget,f,now);
+    // Until the first generator is started, let internal supply cover a new
+    // colony's essentials instead of spending its construction fund on bids.
+    const startup=f && !c.buildings.some(b=>game.definition(b).output.power) && owned(game,f.id)[0]!==c;
+    const plan = buy && !startup && purchase(game,c,task,budget,f,now);
     if (plan) return plan;
-    const listing = sell && surplus(game,c,task,now,budget,f?.difficulty ?? 3);
+    const listing = sell && surplus(game,c,task,now,budget,f);
     if (listing) return listing;
   }
   if (f) {
+    if (c.level>=3 && !c.specialization) {
+      return {action:'specialize',params:{direction:focusOf(game,f,c).direction},goal:'specialize'};
+    }
+    const support=colonySupply(game,c,f,budget);
+    if (support) return support;
+    if (now>=(task.studyAt||0)) {
+      task.studyAt=now+30000;
+      const study=researchPlan(game,c,f,budget);
+      if (study) return study;
+    }
     const growth = growthPlan(game,f,c,task,budget,now);
     if (growth) return growth;
   }
   if (build && now >= (task.buildAt||0)) {
     const plan = construction(game,c,f,budget);
     if (plan) {
-      task.buildAt = now+60000;
-      return {...plan,goal:'construction'};
+      task.buildAt = now+(plan.action==='build'?60000:10000);
+      return plan;
     }
+  }
+  if (f && now>=(task.inputsAt||0)) {
+    task.inputsAt=now+30000;
+    const supply=industrialSupply(game,c,f,budget-150);
+    if (supply) return supply;
   }
   if (f && f.expand && !c.upgradeAt && c.level>=2 && has(c,'lumber') && has(c,'quarry') && now >= (f.expandAt||0) && owned(game,f.id).length<f.maxCities && owned(game,f.id).length<game.config.rules.maxCities && has(c,'waterworks') && has(c,'farm') && c.stock.water>50 && c.stock.food>50 && game.available(c)>=game.config.rules.foundingWorkers && affordable(c,game.config.rules.foundingCost,budget)) {
     f.expandAt = now+(f.profile==='expansion'?180000:300000);
@@ -434,15 +464,16 @@ function decide(game,entry,now) {
   if (task) {
     task.spent = Math.round((task.spent+cost)*100)/100;
     if (action==='upgrade' || action==='unlock') task.growAt=now+30000;
+    if (plan.goal==='support') (f.supported??=[]).push(params.to);
     if (plan.goal==='bid') {
       posted.expiresAt = plan.expiresAt;
       (task.bidAt ??= {})[resource] = now+300000;
     }
-    if (['shortage','bid','contract','materials'].includes(plan.goal)) (task.bought ??= {})[resource] = now+300000;
+    if (['shortage','bid','contract','materials','inputs','researchSupply'].includes(plan.goal)) (task.bought ??= {})[resource] = now+300000;
     if (['surplus','supply'].includes(plan.goal)) (task.sold ??= {})[resource] = now+300000;
   }
   entry.history.unshift({at:now,action,reason:plan.goal,cityId:c?.id || result,city:c?.name || params.name,
-    type:params.type,resource,amount:plan.amount || params.amount,cost,income:plan.income,cycles:plan.cycles,
+    type:params.type,direction:params.direction,techId:params.techId,resource,amount:plan.amount || params.amount,cost,income:plan.income,cycles:plan.cycles,
     offerId:params.offerId || posted?.id});
   entry.history.length = Math.min(12,entry.history.length);
 }

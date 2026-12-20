@@ -1,3 +1,4 @@
+import { releaseResearchCity } from './research.js';
 import { tradeShop } from './shop.js';
 import { cancelOrder } from './market.js';
 import { storageGroup, occupied } from '../shared/storage.js';
@@ -9,6 +10,7 @@ const fail=message=>{throw new Error(message);};
 const neighbors=(x,y)=>[[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
 export function territoryCapacity(c){return (2*c.level+1)**2;}
 function settleOwnership(game,c,owner){
+  releaseResearchCity(game,c);
   for(const o of game.state.offers.filter(o=>o.cityId===c.id&&o.status==='open'))cancelOrder(game,c,o);
   for(const ct of game.state.contracts.filter(ct=>ct.status==='active'&&(ct.seller===c.id||ct.buyer===c.id))){const seller=game.state.cities.find(c=>c.id===ct.seller),buyer=game.state.cities.find(c=>c.id===ct.buyer);if(buyer)game.credit(buyer,'money',ct.escrow);if(seller)game.credit(seller,'money',ct.collateral);ct.escrow=ct.collateral=0;ct.remaining=0;ct.status='cancelled';}
   game.state.pendingActions=game.state.pendingActions.filter(a=>a.cityId!==c.id);
@@ -195,6 +197,8 @@ export function tickFeatures(game,now,dt){
   for(const c of game.state.cities.filter(c=>!c.readyAt)){
     const targets=Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(game,c,k)]).filter(([k,value])=>value!==null&&c.stock[k]<value));
     requestSupply(game,c,targets,now);
+    // The faction's trade switch also governs automatic sales to the shop.
+    if (game.state.bots?.factions?.[c.owner]?.trade === false) continue;
     for (const resource of Object.keys(game.config.prices)) {
       const limit = saleLimit(game,c,resource);
       if (limit===null || occupied(c.stock,resource)>game.capacity(c,resource)) continue;

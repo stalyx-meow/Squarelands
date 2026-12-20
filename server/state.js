@@ -1,4 +1,5 @@
-import { RESOURCES } from '../shared/config.js';
+import { PRICES, RESOURCES, RULES } from '../shared/config.js';
+import { shopTarget } from './shop.js';
 import { priceCents } from '../shared/money.js';
 export const SCHEMA_VERSION=2;
 export function migrateState(state) {
@@ -10,6 +11,21 @@ export function migrateState(state) {
   // Removed feature: release assigned workers exactly once, preserve paid historical costs.
   for(const i of state.infiltrations)if(i.status==='active'){const c=state.cities.find(c=>c.id===i.source);if(c)c.transportWorkers=Math.max(0,(c.transportWorkers||0)-(i.workers??4));}
   delete state.infiltrations;if(state.settings)delete state.settings.infiltration;
+  // Relocation resumes with the saved stock verbatim, including newly introduced keys.
+  for(const {stock} of Object.values(state.resettlements || {})) {
+    if(stock) for(const key of Object.keys(RESOURCES)) stock[key] ??= 0;
+  }
+  // Old "while away" snapshots use missing items as the zero baseline too.
+  for (const account of Object.values(state.cityManagers || {})) {
+    for (const city of account.seen?.cities || []) {
+      for (const key of Object.keys(RESOURCES)) city.stock[key] ??= 0;
+    }
+  }
+  // Keep the existing restock timer and sold-out goods. Only seed new listings.
+  if(state.shop?.refreshAt) {
+    const normal = state.settings?.rules?.shopStock ?? RULES.shopStock;
+    for(const key of Object.keys(PRICES)) state.shop.stock[key] ??= shopTarget(key, normal);
+  }
   for(const c of state.cities){
     for(const [k,v] of Object.entries(c.stock))if(!Object.hasOwn(RESOURCES,k)||!Number.isFinite(v)||v<0)throw new Error(`存档损坏：${c.name} 的 ${k} 库存无效；请从备份恢复`);
     for(const k of Object.keys(RESOURCES))c.stock[k]??=0;

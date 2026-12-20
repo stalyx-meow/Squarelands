@@ -1,14 +1,15 @@
 import { installContracts } from './market-contracts.js';
 import { installQuotes } from './market-quotes.js';
-import { storageBuilding } from '/shared/storage.js';
-import { RESOURCES } from '/shared/config.js';
-import { alliancePrice } from '/shared/politics.js';
-import { payment, priceCents } from '/shared/money.js';
+import { storageBuilding } from '../shared/storage.js';
+import { RESOURCES } from '../shared/config.js';
+import { alliancePrice } from '../shared/politics.js';
+import { payment, priceCents } from '../shared/money.js';
 
 const groups = [
   ['民生', 'Essentials', ['food','goods','vegetables','meat','meatProducts','clothing','water','power']],
   ['建材', 'Materials', ['wood','stone','iron','copper','gold','silver','rare','fuel']],
-  ['原料', 'Raw goods', ['ironOre','copperOre','goldOre','silverOre','rareOre','coal','oil']]
+  ['原料', 'Raw goods', ['ironOre','copperOre','goldOre','silverOre','rareOre','coal','oil']],
+  ['工业品', 'Industry', ['steel','machinery','chips']]
 ];
 const tabs = [
   ['shop','商城','Shop'], ['spot','现货','Spot'], ['bid','求购','Bids'],
@@ -457,6 +458,27 @@ export function resourceIcon(key) {
         + layer(light,'M3 7H5V6H7V5H9V4H13V5H11V6H9V7H7V8H3Z')
         + layer(cream,'M2 9H3V8H4V10H2Z');
     }
+  } else if (key==='steel') {
+    art = layer(ink,'M0 5H2V4H4V3H6V2H8V1H16V5H14V9H16V11H14V12H12V13H10V14H8V15H0V11H2V9H0Z')
+      + layer('#426489','M4 8H7L13 5V9L6 13H4Z')
+      + layer('#80abd1','M1 6H8V8H5V12H8V14H1V12H3V8H1ZM8 12L15 9V10L8 14Z')
+      + layer('#c0e7fa','M2 5L8 2H15L8 6H2ZM8 7L15 3V4L8 8ZM1 12H5V13H1Z')
+      + layer(cream,'M1 6H7V7H1ZM3 8H4V11H3Z');
+  } else if (key==='machinery') {
+    art = layer(ink,'M6 0H10V2H11V1H13V2H14V3H15V5H14V6H16V10H14V11H15V13H14V14H13V15H11V14H10V16H6V14H5V15H3V14H2V13H1V11H2V10H0V6H2V5H1V3H2V2H3V1H5V2H6Z')
+      + layer('#bd5f24','M7 1H9V3H11V2H13V4H14V5H13V7H15V9H13V11H14V13H12V14H11V13H9V15H7V13H5V14H4V13H2V11H3V9H1V7H3V5H2V3H3V2H5V3H7Z')
+      + layer('#ffb731','M7 1H9V3H11V2H12V3H13V5H12V7H14V8H12V10H11V11H10V12H8V14H7V12H5V13H4V12H2V11H3V9H1V7H3V5H2V3H3V2H5V3H7Z')
+      + layer(cream,'M7 1H9V2H7ZM3 2H5V3H3ZM1 7H3V8H1ZM4 6H5V5H6V4H10V5H6V6H5V8H4Z')
+      + layer(ink,'M5 6H6V5H10V6H11V10H10V11H6V10H5Z')
+      + layer('#92aaba','M6 7H7V6H9V7H10V9H9V10H7V9H6Z');
+  } else if (key==='chips') {
+    art = layer(ink,'M2 2H14V14H2Z')
+      + [4,7,10].map(p => layer('#c77b22',`M${p} 0h2v16h-2ZM0 ${p}h16v2H0Z`)).join('')
+      + layer('#146455','M2 2H14V14H2Z')
+      + layer('#2bc897','M3 3H13V4H4V12H3ZM5 12H7V13H5ZM12 5H13V7H12Z')
+      + layer(ink,'M5 5H11V11H5Z')
+      + layer('#6888b4','M6 6H10V10H6Z')
+      + layer(cream,'M6 6H9V7H7V9H6ZM11 11H13V13H11Z');
   } else if (key==='money') {
     art = layer(ink,'M1 5H2V3H4V2H6V1H10V2H12V3H14V5H15V11H14V13H12V14H10V15H6V14H4V13H2V11H1Z')
       + layer('#d67b24','M2 5H3V4H4V3H6V2H10V3H12V4H13V5H14V11H13V12H12V13H10V14H6V13H4V12H3V11H2Z')

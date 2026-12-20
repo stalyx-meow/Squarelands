@@ -1,7 +1,7 @@
 import { payment, priceCents } from '../shared/money.js';
 import { ensureRoom } from './storage.js';
 
-const scarce = new Set(['gold', 'rare', 'fuel']);
+const scarce = new Set(['gold', 'rare', 'fuel', 'machinery', 'chips']);
 const essential = new Set(['food', 'water']);
 const windows = {
   '1h': [3600000, 60000],
@@ -9,15 +9,14 @@ const windows = {
   '1w': [604800000, 7200000]
 };
 
-function target(game, resource) {
-  const n = game.config.rules.shopStock;
+export function shopTarget(resource, n) {
   return scarce.has(resource) ? Math.ceil(n / 4) : n;
 }
 
 export function shopCents(game, resource, side = 'buy') {
   const { prices, economy } = game.config;
   const base = prices[resource];
-  const normal = target(game, resource);
+  const normal = shopTarget(resource, game.config.rules.shopStock);
   const stock = game.state.shop.stock[resource] ?? 0;
   const scarcity = Math.max(-1, Math.min(1, 1 - stock / Math.max(1, normal)));
   const ask = base * economy.buyMultiplier * (scarce.has(resource) ? 1.25 : 1);
@@ -29,7 +28,7 @@ export function shopCents(game, resource, side = 'buy') {
 
 export function shopView(game) {
   const map = fn => Object.fromEntries(Object.keys(game.config.prices).map(k => [k, fn(k)]));
-  return { ...game.state.shop, target:map(k => target(game,k)),
+  return { ...game.state.shop, target:map(k => shopTarget(k, game.config.rules.shopStock)),
     buyCents:map(k => shopCents(game,k)), sellCents:map(k => shopCents(game,k,'sell')) };
 }
 
@@ -81,7 +80,7 @@ function noteQuote(game, key, now, side, volume) {
 export function restock(game, now, reset = false) {
   const shop = game.state.shop;
   for (const key of Object.keys(game.config.prices)) {
-    const normal = target(game,key), current = shop.stock[key];
+    const normal = shopTarget(key,game.config.rules.shopStock), current = shop.stock[key];
     // Replenish shortages and absorb surpluses gradually. Manual refresh resets to target.
     const step = Math.max(1, Math.ceil(normal/5));
     shop.stock[key] = reset || !Number.isFinite(current) ? normal

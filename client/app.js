@@ -1,3 +1,5 @@
+import { installIndustry, planEffects } from './industry.js';
+import { installResearch } from './research.js';
 import { installTutorial } from './tutorial.js';
 import { displayedTime, installClock, updateClock } from './clock.js';
 import { abandonDialog } from './abandon.js';
@@ -19,12 +21,12 @@ import '/shared/i18n.js';
 import { SessionRequests } from '/client/session.js';
 import { installFeatures } from '/client/features.js';
 import { guideHTML } from '/client/guide.js';
-import { BUILDINGS, RESOURCES, TERRAINS, RULES, PRICES } from '/shared/config.js';
+import { BUILDINGS, RESOURCES, TERRAINS, RULES, PRICES, buildingCost } from '/shared/config.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=n=>Math.floor(n||0).toLocaleString('zh-CN');
 const duration=s=>s<=0?'即将完成':s<60?`${Math.ceil(s)} 秒`:`${Math.floor(s/60)} 分 ${Math.ceil(s%60)} 秒`;
-const clientBuildingCost=(type,level=1)=>Object.fromEntries(Object.entries(BUILDINGS[type].cost).map(([k,v])=>[k,Math.ceil(v*state.settings.economy.buildingCostMultiplier**(level-1))]));
+const clientBuildingCost=(type,level=1)=>buildingCost(type,level,state.settings);
 const costText=cost=>Object.entries(cost).map(([k,v])=>`${RESOURCES[k][0]} ${Number(v.toFixed(2)).toLocaleString()}`).join(' · ');
 
 let state=null, cityId=null, selected=null, tab='world', section='overview', mode=null;
@@ -40,11 +42,13 @@ const t=(zh,en)=>language()==='en'?en:zh;
 const dialog=$('#dialog');
 const closeDialog=()=>dialog.close();
 const ui={$,escape,number,act,api,openDialog,closeDialog,refresh,getState,current,language,toast,showTab,now,duration};
+const industry=installIndustry(ui);
+const research=installResearch(ui);
 const bots=installBots(ui);
 const empire=installEmpire(ui);
 const features=installFeatures(ui);
 const market=installMarket({...ui,cityBy,empty,startFound});
-const tile=installTile({...ui,empire,costText,productionText,clientBuildingCost,upgradeDialog,demolishDialog,onFounded});
+const tile=installTile({...ui,openResearch:()=>{section='research';showTab('cities');},empire,costText,productionText,clientBuildingCost,upgradeDialog,demolishDialog,onFounded});
 const map=installMap({getState,current,getSelected:()=>selected,onSelect,now,
   isActive:()=>!!state && tab==='world' && !dialog.open});
 setupIcons();
@@ -250,7 +254,7 @@ function renderCities(){
     return;
   }
   renderCity(c,panel,{state,$,escape,number,duration,now,productionText,upgradeDialog,demolishDialog,act,
-    features,drafts,language,locate,chooseBuild,showTab,section,changeSection});
+    features,drafts,language,locate,chooseBuild,showTab,section,changeSection,industry,research});
   if(section==='overview'||section==='property') {
     panel.insertAdjacentHTML('beforeend',`<div class="closure-entry row-between" data-no-i18n><span class="muted">${t('移除整座城并释放领地','Remove this city and release its land')}</span><button class="outline danger" id="abandon-city">${t('废弃城市','Abandon city')}</button></div>`);
     $('#abandon-city').onclick=()=>abandonDialog(ui,c,(id,last)=>{
@@ -402,6 +406,8 @@ function productionText(d,level=1){
     if(label)parts.push(`<span data-no-i18n>${label} ${t('容量','capacity')} +${v.storage}</span>`);
     if(type==='battery')parts.push(`<span data-no-i18n>${t('每周期充电上限','Charge limit / cycle')} ${d.chargeRate*level} · ${t('放电上限','Discharge limit')} ${d.dischargeRate*level}<br>${t('充电效率','Charge efficiency')} ${Number((100*d.chargeEfficiency).toFixed(2))}% · ${t('放电效率','Discharge efficiency')} ${Number((100*d.dischargeEfficiency).toFixed(2))}%</span>`);
   }
+  if(d.name===BUILDINGS.laboratory.name)parts.push(t('与本城学校共同开展科研','Works with a school in this city to conduct research'));
+  if(d.name===BUILDINGS.nuclearPlant?.name)parts.push(t('资金用于购买核燃料服务','Funds pay for nuclear fuel services'));
   if(v.education)parts.push(`教育 +${v.education}`);
   if(v.comfort)parts.push(`舒适度 ${v.comfort>0?'+':''}${v.comfort}`);
   parts.push(`岗位 ${v.workers} 人`);
@@ -414,8 +420,9 @@ function upgradeDialog(c,b){
   const cost=b?clientBuildingCost(b.type,level+1):Object.fromEntries(Object.entries(state.settings.rules.cityUpgradeCost).map(([k,v])=>[k,v*level]));
   const quote=b?previewPlan(state,c,[{kind:'upgrade',x:b.x,y:b.y,level,buildingId:b.id}]):null;
   const capacity=quote?.storage?.length?storagePreview(quote.storage,t):'';
+  const effects=quote?planEffects(quote,t):'';
   openDialog(`<h2>升级${b?BUILDINGS[b.type].name:'城池'}</h2><p>Lv.${level} → Lv.${level+1}</p>
-    <div class="form-note">${costText(cost)}<br>${b?'施工期间建筑暂停运转，升级后产能、岗位和消耗按等级增加。':'升级需要足够可用的建筑工人。升级只增加可用领地数量；在地图点击相邻无主地块手动解锁。'}${capacity?'<br>'+capacity:''}</div>
+    <div class="form-note">${costText(cost)}<br>${b?'施工期间建筑暂停运转，升级后产能、岗位和消耗按等级增加。':t('升级增加领地容量。3 级解锁城市专业化，地块仍需在地图上手动解锁。','Upgrading increases territory capacity. Level 3 unlocks specialization. Claim tiles on the map.')}${effects?`<span class="industry-links" data-no-i18n>${effects}</span>`:''}${capacity?'<br>'+capacity:''}</div>
     <button class="primary full" id="confirm-upgrade">确认升级</button>`);
   $('#confirm-upgrade').onclick=async()=>{if(await act('upgrade',{cityId:c.id,buildingId:b?.id},'升级工程已启动'))closeDialog();};
 }

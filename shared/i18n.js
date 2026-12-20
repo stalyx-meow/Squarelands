@@ -197,6 +197,8 @@ const labels = {
 entries[' / 周期'] = ' / cycle';
 entries['产能合约违约：退回本期货款并赔付保证金'] = 'Production contract defaulted. The buyer received a refund and compensation.';
 Object.assign(entries, {
+  '钢材':'Steel', '机械':'Machinery', '芯片':'Chips', '炼钢厂':'Steel mill',
+  '机械厂':'Machinery factory', '芯片厂':'Chip fab', '实验室':'Laboratory', '核电站':'Nuclear plant',
   '商城价格已变化，请重新确认':'Shop price changed. Please review the new quote.',
   '官方商城本期库存不足':'Insufficient shop stock this period',
   '资金不足，需预留运费和关税':'Insufficient funds for freight and tariffs',

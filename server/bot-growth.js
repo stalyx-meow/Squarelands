@@ -1,10 +1,76 @@
 import { territoryCapacity } from './features.js';
 import { payment } from '../shared/money.js';
 import { shopCents } from './shop.js';
+import { quoteMarket } from './market.js';
+import { inboundAmount, previewDispatch } from './cargo.js';
 
 const terrain = new Set(['plain','hill','plateau','mountain']);
 const has = (city,type) => city.buildings.some(b=>b.type===type && !b.readyAt);
 const reserveFor = (game,c,key) => Math.max(c.supplyThresholds?.[key] || 0, game.config.needs[key]*c.population*3 || 0);
+
+// Compare executable quotes, including all freight and tariffs. The number
+// of route searches is bounded even if many other players have listed goods.
+export function tradeQuote(game,c,offer,amount) {
+  const request = {cityId:c.id,resource:offer.resource,offerId:offer.id,amount};
+  try {
+    const [quote] = quoteMarket(game,{id:c.owner},request);
+    if (!quote || quote.error) return;
+    return {quote,params:{offerId:offer.id,amount,expectedTotal:quote.total,
+      expectedCents:quote.priceCents,expectedRemaining:offer.amount}};
+  } catch { return; } // No dispatchable route or warehouse room.
+}
+
+export function materialOrder(game,c,f,cost,budget,goal='materials') {
+  if (!f.trade || budget<1) return;
+  for (const [resource,n] of Object.entries(cost)) {
+    if (!Object.hasOwn(game.config.prices,resource) || resource==='power') continue;
+    const missing=Math.ceil(n-c.stock[resource]-inboundAmount(game,c,resource));
+    if (missing<1 || game.room(c,resource)<missing) continue;
+    // Let a local supplier finish a batch before importing its output.
+    if (c.buildings.some(b=>!b.readyAt && game.definition(b).output[resource]) && c.rates[resource]>0) continue;
+    const cents=shopCents(game,resource);
+    const quantity=Math.min(missing,game.config.trade.maxAmount);
+    const offers=game.state.offers.filter(o=>o.status==='open' && o.kind==='spot' && o.resource===resource && o.owner!==c.owner)
+      .sort((a,b)=>a.priceCents-b.priceCents).slice(0,f.difficulty+1);
+    let best;
+    for (const offer of offers) {
+      const amount=Math.min(offer.amount,quantity);
+      const candidate=tradeQuote(game,c,offer,amount);
+      if (!candidate || candidate.quote.total>budget || candidate.quote.total>payment(amount,cents)) continue;
+      if (!best || candidate.quote.total/amount<best.cost/best.amount) {
+        best={action:'buyOffer',params:candidate.params,cost:candidate.quote.total,resource,amount,goal};
+      }
+    }
+    if (best) return best;
+    // Wait for a whole batch instead of spending small tax receipts every
+    // few seconds on inputs consumed before the planned project can start.
+    if (payment(quantity,cents)>budget) continue;
+    const amount=Math.min(quantity,game.state.shop.stock[resource]||0);
+    if (amount>0) return {action:'shop',params:{resource,amount,side:'buy',expectedCents:cents},cost:payment(amount,cents),goal};
+  }
+}
+
+// Colonies inherit no iron under the default founding cost. A single real
+// shipment from the capital can cover a generator and the first utilities.
+export function colonySupply(game,c,f,budget) {
+  if (!f.expand || budget<150 || game.state.cities.find(city=>city.owner===f.id)!==c) return;
+  const to=game.state.cities.find(city=>city.owner===f.id && city!==c && !city.readyAt && city.level===1 &&
+    !f.supported?.includes(city.id) && !city.buildings.some(b=>game.definition(b).output.power));
+  if (!to) return;
+  const max=game.config.trade.maxAmount;
+  const missing=game.buildingCost('wind').iron-to.stock.iron-inboundAmount(game,to,'iron');
+  const iron=Math.floor(Math.min(max,Math.ceil(missing),c.stock.iron,game.room(to,'iron')));
+  const money=Math.floor(Math.min(max,400,budget-50,game.transportAvailable(c)*game.config.economy.unitsPerWorker-Math.max(0,iron)));
+  if (money<100) return;
+  const cargo=iron>0 ? {money,iron} : {money};
+  try {
+    // Preview the same route that dispatchCargo will select, then check
+    // the whole debit against the AI's stricter spending limit.
+    const {quote}=previewDispatch(game,c,to,cargo);
+    if (money+quote.fee>budget) return;
+    return {action:'dispatchCargo',params:{to:to.id,cargo},cost:money+quote.fee,goal:'support'};
+  } catch { return; } // No available route or insufficient budget this cycle.
+}
 
 // Service and production come first. Only autonomous factions can spend money
 // on a city upgrade or claim land. A stewardship grant never grants these rights.
@@ -18,7 +84,7 @@ export function growthPlan(game,f,c,task,budget,now) {
   });
   const full = claimed.length>=territoryCapacity(c);
   const upgrade = game.cityCost(c.level);
-  const established = c.level>1 && c.buildings.length>=6 && c.stock.money>=task.reserve+upgrade.money+250;
+  const established = c.level>1 && c.buildings.length>=6 && c.stock.money>=task.reserve+upgrade.money+(f.trade?250:0);
   // A mature city can buy land ahead of demand, keeping its upgrade reserve.
   // Gradual acquisition also allows cities with spare plots to progress.
   const nextLevel = full || (established && c.level<game.config.rules.maxCityLevel && claimed.length>=Math.ceil(territoryCapacity(c)*.6));
@@ -26,24 +92,15 @@ export function growthPlan(game,f,c,task,budget,now) {
   const powered = c.buildings.some(b=>game.definition(b).output.power);
   if (nextLevel) {
     if (c.level>=game.config.rules.maxCityLevel || game.constructionAvailable(c)<game.config.rules.constructionWorkers) return;
+    if (game.available(c)<game.config.rules.civilWorkers) return;
     if (free.length && !(powered && farm && (water || c.stock.water>=reserveFor(game,c,'water')*2))) return;
     if (c.level>1 && free.length>1 && !established) return;
   } else if ((!established || c.level>=game.config.rules.maxCityLevel) && free.length>=2 && (water || free.some(k=>game.nearWater(...k.split(',').map(Number))))) return;
   const {unlockMoney,unlockWood,unlockStone}=game.config.territory;
   const cost = nextLevel ? upgrade : {money:unlockMoney,wood:unlockWood,stone:unlockStone};
   if (cost.money>budget) return;
-  for (const [key,amount] of Object.entries(cost)) {
-    const missing = Math.ceil(amount-c.stock[key]);
-    if (key==='money'||missing<=0) continue;
-    if (!f.trade || !Object.hasOwn(game.config.prices,key) || game.room(c,key)<missing) return;
-    const cents=shopCents(game,key);
-    const payable=Math.floor(Math.min(budget,c.stock.money-task.reserve-cost.money));
-    const qty=Math.floor(Math.min(missing,game.config.trade.maxAmount,game.state.shop.stock[key]||0,
-      cents ? payable*100/cents : missing));
-    if (qty<1) return;
-    const price=payment(qty,cents);
-    if (price>budget || price+cost.money>c.stock.money-task.reserve) return;
-    return {action:'shop',params:{resource:key,amount:qty,side:'buy',expectedCents:cents},cost:price,goal:'materials'};
+  if (Object.entries(cost).some(([key,amount])=>c.stock[key]<amount)) {
+    return materialOrder(game,c,f,cost,Math.min(budget,c.stock.money-task.reserve-cost.money));
   }
   if (nextLevel) return {action:'upgrade',params:{},cost:cost.money,goal:'develop'};
   let best,high=-Infinity;

@@ -202,7 +202,7 @@ canvas {image-rendering:pixelated;display:block}
   #close-tile {top:8px;right:9px}
   #world-panel:has(#tile-panel:not([hidden])) .tool-stack {display:none}
   #resources {justify-content:space-evenly}
-  #resources button {flex:1;min-width:45px}
+  #resources button {flex:1 0 auto;min-width:45px}
   #resources b {max-width:62px;overflow:hidden;text-overflow:ellipsis}
 }
 @media(max-height:540px){

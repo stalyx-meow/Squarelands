@@ -1,11 +1,11 @@
 import { resourceIcon } from './market.js';
-import { BUILDINGS, RESOURCES } from '/shared/config.js';
-import { occupied, storageBuilding } from '/shared/storage.js';
+import { BUILDINGS, RESOURCES } from '../shared/config.js';
+import { occupied, storageBuilding } from '../shared/storage.js';
 
 const GROUPS=[
-  {zh:'民生与能源',en:'Essentials & energy',keys:['food','goods','vegetables','clothing','meatProducts','meat','water','power']},
-  {zh:'建材与精炼成品',en:'Materials & refined products',keys:['wood','stone','iron','copper','gold','silver','rare','fuel']},
-  {zh:'矿石与原料',en:'Ores & raw materials',keys:['coal','oil','ironOre','copperOre','goldOre','silverOre','rareOre']}
+  {zh:'民生与能源',en:'Essentials & energy',keys:['food','goods','vegetables','clothing','meatProducts','meat','water','power','fuel']},
+  {zh:'精炼与制造',en:'Refined & manufactured',keys:['iron','copper','gold','silver','rare','steel','machinery','chips']},
+  {zh:'建材与原料',en:'Materials & ores',keys:['wood','stone','coal','oil','ironOre','copperOre','goldOre','silverOre','rareOre']}
 ];
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const formatter=language=>new Intl.NumberFormat(language==='en'?'en':'zh-CN',{maximumFractionDigits:2});
@@ -53,7 +53,7 @@ export function warehouseHTML(city,language='zh-CN'){
     const inbound=city.inbound?.[key]||0,over=amount+inbound>city.capacities?.[key];
     const note=[inbound?`${t('在途','Inbound')} ${fmt(inbound)}`:'',over?t('超容','Over capacity'):''].filter(Boolean).join(' · ');
     return `<div data-resource="${key}" class="warehouse-row${amount===0?' warehouse-empty':''}" role="row">
-      <div class="warehouse-item" role="cell">${resourceIcon(key)}<span>${name}</span></div>
+      <div role="cell"><button class="warehouse-item" data-eco-chain="${key}" title="${t('查看生产关系图','Show production chain')}">${resourceIcon(key)}<span>${name}</span></button></div>
       <strong class="warehouse-amount" role="cell">${fmt(amount)}${note?`<small class="${over?'storage-warning':''}">${note}</small>`:''}</strong>
       <span class="warehouse-rate ${rate<0?'negative':''}" role="cell">${trend(rate)}</span></div>`;
   };

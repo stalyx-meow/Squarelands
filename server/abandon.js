@@ -1,3 +1,4 @@
+import { releaseResearchCity } from './research.js';
 import { blockers, closurePreview, reasons } from '../shared/abandon.js';
 
 export function abandonCity(game,user,p) {
@@ -23,6 +24,7 @@ export function abandonCity(game,user,p) {
     }
     for (const [key,n] of Object.entries(preview.saved)) game.credit(target,key,n,'transfer');
   }
+  releaseResearchCity(game,city);
   const records = state.resettlements ??= {};
   const record = records[user.id] ??= { slots:0 };
   // Remember retired slots across saves so founding and abandoning colonies cannot mint starter packs.

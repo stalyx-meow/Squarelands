@@ -71,6 +71,11 @@ export function settleCargo(game, sh) {
   }
   sh.status = 'arrived';
   sh.received = Object.values(receipts).reduce((sum, n) => sum + n, 0);
+  // A city may earn a share of actual base freight, never of duties or
+  // the player-chosen price. Local transfers and lost goods pay nothing.
+  if (to?.specialization==='commerce' && (sh.offerId || sh.contractId) && sh.freight>0 && sh.received>0) {
+    game.credit(to,'money',sh.freight*.2*Math.min(1,sh.received/sh.amount),'commerce');
+  }
   if (sh.cargo) sh.receipts = receipts;
   if (payer) payer.transportWorkers = Math.max(0, (payer.transportWorkers || 0) - sh.workers);
   game.log(`运输抵达${to?.name || '目的地'}：${lines.join('、')}`, to?.owner);

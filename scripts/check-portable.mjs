@@ -25,6 +25,8 @@ for (const role of selection === 'all' ? ['server', 'client'] : [selection]) {
   const required = [metadata.main, `electron/${role}-preload.cjs`, `electron/ui/${role}.html`, `electron/ui/${role}.js`,
     'electron/settings.cjs', 'electron/ui/desktop.css', 'electron/ui/i18n.js', 'shared/i18n.js'];
   if (role === 'server') required.push('electron/server-controller.cjs', 'electron/core-update.cjs', 'server/index.js',
+    'server/industry.js', 'server/research.js', 'server/bot-industry.js', 'shared/industry.js', 'shared/research.js',
+    'client/industry.js', 'client/industry.css', 'client/research.js', 'client/research.css', 'client/production-chain.js',
     'server/bot-growth.js', 'server/shop.js', 'server/market.js', 'server/contracts.js', 'client/market.js',
     'client/market-quotes.js', 'client/market-contracts.js', 'client/market.css',
     'shared/storage.js', 'server/storage.js', 'server/balance.js', 'server/bots.js', 'server/clock.js',
@@ -36,11 +38,11 @@ for (const role of selection === 'all' ? ['server', 'client'] : [selection]) {
   for (const file of required) assert(read(file).length > 0, file);
   console.log(`${product} ${platform}-${arch}: packaged files verified`);
   if (role === 'server' && process.platform === hosts[platform] && process.arch === arch) {
-    await checkServer(executable, join(archive, 'server/index.js'));
+    await checkServer(executable, join(archive, 'server/index.js'), metadata.version);
   }
 }
 
-async function checkServer(execPath, entry) {
+async function checkServer(execPath, entry, version) {
   const cwd = mkdtempSync(join(tmpdir(), 'squarelands-portable-'));
   try {
     const child = fork(entry, [], {
@@ -58,7 +60,9 @@ async function checkServer(execPath, entry) {
       const signal = AbortSignal.timeout(10000);
       const health = await fetch(`${url}/api/health`, { signal });
       assert.equal(health.status, 200);
-      assert.equal((await health.json()).service, 'squarelands');
+      const identity = await health.json();
+      assert.equal(identity.service, 'squarelands');
+      assert.equal(identity.version, version);
       const page = await fetch(url, { signal });
       assert.equal(page.status, 200);
       assert.match(await page.text(), /app\.js/);
