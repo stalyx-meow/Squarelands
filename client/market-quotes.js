@@ -68,7 +68,7 @@ export function installQuotes(ui) {
     const priced = Number.isFinite(row.total);
     return `<button type="button" class="trade-quote" data-quote="${index}" aria-pressed="${selected}" ${row.error?'disabled':''}>
       <span><b>${origin}</b>${shop?'':`<small>${escape(source?.ownerName)}</small>`}</span>
-      ${priced?`<span>${t('货款','Goods')} ${money(row.goods)} · ${t('运费','Freight')} ${money(row.freight)} · ${t('关税','Tariff')} ${money(row.tariff)}
+      ${priced?`<span>${t('货款','Goods')} ${money(row.goods)} · ${t('运费','Freight')} ${money(row.freight)} · ${t('服务费','Service')} ${money(row.serviceFee||0)} · ${t('关税','Tariff')} ${money(row.tariff)}
         <small>${carrier}</small></span>
       <span>${selected?'✓ ':''}${bid?t('净得','Net'):t('到岸价','Landed')} <b>${money(row.total)}</b>
         <small>${t('单价','Unit price')} ${money(row.priceCents/100)}</small></span>`:''}
@@ -92,10 +92,10 @@ export function installQuotes(ui) {
       ${compare?`<div class="row-between">
         <small>${t('仅比较可一次购足的现货与商城报价','Full-quantity offers and the shop')}</small>
         <div class="trade-filter"><button type="button" data-sort="total" aria-pressed="true">${t('到岸价 ↑','Cost ↑')}</button><button type="button" data-sort="seconds" aria-pressed="false">${t('耗时 ↑','Time ↑')}</button></div>
-      </div>`:`<p class="muted">${t('订单剩余','Remaining')} ${money(offer.amount)} · ${bid?t('你承担运费、关税与运输用工。','You cover freight, tariffs and crew.'):t('买方承担运费、关税与运输用工。','Buyer covers freight, tariffs and crew.')}</p>`}
+      </div>`:`<p class="muted">${t('订单剩余','Remaining')} ${money(offer.amount)} · ${bid?t('你承担运费、服务费、关税与运输用工。','You cover freight, fees, tariffs and crew.'):t('买方承担运费、服务费、关税与运输用工。','Buyer covers freight, fees, tariffs and crew.')}</p>`}
       <div id="market-quotes" aria-live="polite"></div>
       <p id="market-approval"></p>
-      <p id="market-loss" class="danger" role="alert" hidden>${t('运费和关税已达到或超过货款。继续供货将没有净收入，并可能产生亏损。','Freight and tariffs meet or exceed the payment. You could lose funds by supplying this order.')}</p>
+      <p id="market-loss" class="danger" role="alert" hidden>${t('运费、服务费和关税已达到或超过货款。继续供货将没有净收入，并可能产生亏损。','Freight, fees and tariffs meet or exceed the payment. You could lose funds by supplying this order.')}</p>
       <p id="market-updated" role="alert" class="danger"></p>
       <button class="primary full" type="submit" id="buy-offer" disabled>${bid?t('确认供货','Confirm supply'):t('确认购买','Confirm purchase')}</button>
       <section class="trade-history">
@@ -151,7 +151,7 @@ export function installQuotes(ui) {
       return chosen.kind==='shop'
         ? act('shop',{...args,resource:key,side:'buy'},t('交易完成','Trade completed'))
         : act('buyOffer',{...args,offerId:chosen.offerId,expectedTotal:chosen.total,expectedRemaining:chosen.remaining,
-          expectedMode:chosen.mode,expectedWorkers:chosen.workers,expectedSeconds:chosen.seconds},t('货物已发车','Goods dispatched'));
+          expectedMode:chosen.mode,expectedService:chosen.serviceFee,expectedTariff:chosen.tariff,expectedWorkers:chosen.workers,expectedSeconds:chosen.seconds},t('货物已发车','Goods dispatched'));
     });
     input.oninput = ()=>refresh(220);
     $('#refresh-quotes').onclick=()=>refresh(0);

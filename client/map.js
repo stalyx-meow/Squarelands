@@ -43,7 +43,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     const top = Math.max(0, hud.bottom - rect.top) + 10;
     let bottom = nav.height ? nav.top - rect.top - 10 : height - 10;
     let right = width - 12;
-    const panel = document.querySelector('#planning-panel:not([hidden])') || inspector;
+    const panel = document.querySelector('#planning-panel:not([hidden]), #military-plan:not([hidden])') || inspector;
     if (!panel.hidden) {
       const sheet = panel.getBoundingClientRect();
       if (sheet.width > width * .65) bottom = Math.min(bottom, sheet.top - rect.top - 10);
@@ -102,6 +102,20 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
   function centerAt(x, y) {
     if (!getState() || !measure()) return;
     setCenter(x, y);
+    draw();
+  }
+  function fitRoute(path) {
+    if (!path?.length || !getState() || !measure()) return;
+    const area = safeArea();
+    let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
+    for (const {x,y} of path) {
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y);
+    }
+    seed=world().seed;
+    fitted=false;
+    scale=Math.max(fitScale(area),Math.min(60,(area.right-area.left)/(right-left+3),(area.bottom-area.top)/(bottom-top+3)));
+    position((left+right)/2,(top+bottom)/2,area);
     draw();
   }
   function centerCity() {
@@ -443,6 +457,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
     canvas.style.cursor = '';
     fitted = false;
   }
-  return {draw, centerCity, centerAt, fitMap, reset, cellAt:event=>toTile(local(event)),
+  return {draw, centerCity, centerAt, fitMap, fitRoute, reset,
+    showMilitary:extras.showMilitary, militaryActive:extras.militaryActive, drawMilitary:extras.drawMilitary, cellAt:event=>toTile(local(event)),
     drawPlanning(fn){ planningOverlay=fn; schedule(); }};
 }

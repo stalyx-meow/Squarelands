@@ -121,7 +121,7 @@ export function installTile({
         `<p class="muted">${mine?buildingInfo(s,claim,building,t,productionText):productionText(buildingDefinition(buildings[building.type],building),building.level)}</p>`;
       if (building.readyAt) actions+=row(t('施工中','Construction'),delay(building.readyAt));
       if (mine) {
-        if (!building.readyAt && building.level<rules.maxBuildingLevel) actions+=button('inspect-upgrade',t('升级建筑','Upgrade'));
+        if (!building.readyAt && building.level<rules.maxBuildingLevel && (!buildings[building.type].military || s.military.enabled)) actions+=button('inspect-upgrade',t('升级建筑','Upgrade'));
         if (!building.readyAt && ['farm','vegetableFarm'].includes(building.type))
           actions+=button('convert-farm',t('切换粮田 / 蔬菜田','Switch crop'),'outline');
         actions+=button('inspect-demolish',t('拆除','Demolish'),'text-button danger');
@@ -182,7 +182,7 @@ export function installTile({
     const wet=site && nearWater(x,y);
     const requirement=d=>d.deposit && d.deposit!==tile?.deposit ? t('需要矿藏','Deposit required')+' · '+RESOURCES[d.deposit][0]
       : d.waterSource && !wet ? t('需紧邻河流或湖泊','Needs adjacent fresh water') : '';
-    const options=Object.entries(buildings).map(([type,d])=>{
+    const options=Object.entries(buildings).filter(([,d])=>!d.military||s.military.enabled).map(([type,d])=>{
       const tech=REQUIRED_TECH[type], locked=tech && !s.research.known.includes(tech);
       const cost=clientBuildingCost(type), hint=locked?t('科研解锁','Requires')+' · '+t(...TECHS[tech].name):requirement(d);
       const reason=site||locked?hint:'';
@@ -192,7 +192,7 @@ export function installTile({
       return {type,d,cost,hint,reason,short,priority};
     }).filter(({d,reason,short})=>category==='全部' || (category==='可建造'?!reason&&!short:d.category===category))
       .sort((a,b)=>a.priority-b.priority);
-    const categories=['全部','可建造','生产','采矿','城市','民生','工业','设施'];
+    const categories=['全部','可建造','生产','采矿','城市','民生','工业','设施',...(s.military.enabled?['军事']:[])];
     const workers=Math.max(0,c.constructionAvailable-(plan?.workers||0));
     const idle=workers>=rules.constructionWorkers;
     openDialog(`<h2>${site?t('建造设施','Construction'):t('选择规划建筑','Choose a building')}</h2>

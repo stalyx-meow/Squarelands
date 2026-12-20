@@ -1,9 +1,12 @@
+import { releaseRailCity } from './rail.js';
+import { assertMilitaryCityFree } from './military.js';
 import { releaseResearchCity } from './research.js';
 import { blockers, closurePreview, reasons } from '../shared/abandon.js';
 
 export function abandonCity(game,user,p) {
   const city = game.city(user,p.cityId), state = game.state;
   if (typeof p.confirm !== 'string' || p.confirm !== city.name) throw new Error('请输入完整城名 / Enter the exact city name');
+  assertMilitaryCityFree(game,city);
   const blocked = blockers(state,city);
   if (blocked.length) throw new Error(blocked.map(key=>reasons[key].join(' / ')).join(' · '));
   const owned = state.cities.filter(c=>c.owner===user.id);
@@ -24,6 +27,7 @@ export function abandonCity(game,user,p) {
     }
     for (const [key,n] of Object.entries(preview.saved)) game.credit(target,key,n,'transfer');
   }
+  releaseRailCity(game,city);
   releaseResearchCity(game,city);
   const records = state.resettlements ??= {};
   const record = records[user.id] ??= { slots:0 };

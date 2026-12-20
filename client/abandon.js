@@ -40,9 +40,9 @@ export function abandonDialog(ui,city,after) {
     target=available.find(c=>c.id===destination?.value);
     mode=last?'relocate':target?'transfer':'discard';
     preview=closurePreview(state,city,target,last);
-    const {plots,rails,routes,saved,lost}=preview;
+    const {plots,rails,routes,schedules,saved,lost}=preview;
     requiresConsent=mode==='discard'||Object.keys(lost).length>0;
-    $('#closure-preview').innerHTML=`<div class="notice">${t(`释放 ${plots.length} 格领地 · 移除 ${city.buildings.length} 栋建筑、${rails.length} 格铁路和 ${routes} 条调配规则`,`${plots.length} tiles released · ${city.buildings.length} buildings, ${rails.length} tracks and ${routes} rules removed`)}</div>
+    $('#closure-preview').innerHTML=`<div class="notice">${t(`释放 ${plots.length} 格领地 · 移除 ${city.buildings.length} 栋建筑、${rails.length} 格铁路、${routes} 条调配规则和 ${schedules} 条固定班次`,`${plots.length} tiles released · ${city.buildings.length} buildings, ${rails.length} tracks, ${routes} rules and ${schedules} timetables removed`)}</div>
       ${mode!=='discard'?`<h3>${last?t('重建时保留','Carried to next city'):t('预计转入','Expected transfer')}</h3><div class="closure-stock">${stockList(saved)||'—'}</div>`:''}
       ${requiresConsent?`<h3 class="danger">${target?t('仓储不足，以下物资将损失','Overflow to discard'):t('将放弃全部库存和资金','All stock and funds will be lost')}</h3><div class="closure-stock danger">${stockList(lost)||'—'}</div>`:''}
       <p class="muted">${t('库存按确认时结算。重新开拓已释放的分城名额只会带回部分建城用料和资金。','Balances are settled on confirmation. Reused colony slots only carry part of the founding supplies.')}</p>`;

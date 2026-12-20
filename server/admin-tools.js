@@ -11,6 +11,7 @@ export function editTile(g,p){
  const old=g.state.cities.flatMap(c=>c.buildings.map(b=>({c,b}))).find(v=>v.b.x===p.x&&v.b.y===p.y);
  const type=p.buildingType===undefined?old?.b.type:p.buildingType;
  if(type&&(!Object.hasOwn(g.config.buildings,type)||center))fail('无效建筑类型或城池中心');
+ if(type && g.config.buildings[type].military && !g.state.military.enabled)fail('请先开启合作世界');
  const city=p.ownerCityId===undefined?(old?.c||g.state.cities.find(c=>c.id===g.state.claims[key])):target;
  if(type&&!city)fail('建筑需要归属城池');
  const level=p.level??old?.b.level??1;if(!Number.isInteger(level)||level<1||level>g.config.rules.maxBuildingLevel)fail('建筑等级超出上限');
@@ -26,6 +27,6 @@ export function editTile(g,p){
   if(old)old.c.buildings=old.c.buildings.filter(b=>b.id!==old.b.id);
   if(type)city.buildings.push({id:old?.b.id||randomUUID(),type,x:p.x,y:p.y,level,readyAt:null,overrides});
  }
- if(p.rail!==undefined){if(p.rail){if(!city)fail('铁路需要归属城池');g.state.rails[key]={owner:city.owner};}else delete g.state.rails[key];}
+ if(p.rail!==undefined){if(p.rail){if(!city)fail('铁路需要归属城池');g.state.rails[key]={...g.state.rails[key],owner:city.owner};}else delete g.state.rails[key];}
  g.state.world.revision++;g.log(`管理员编辑地块 ${p.x},${p.y}`);
 }

@@ -27,7 +27,7 @@ export function capacityFor(city, key, settings) {
 export function inboundStock(state, city) {
   const inbound = {};
   for (const sh of state.shipments || []) {
-    if (sh.status !== 'transit' || sh.to !== city.id) continue;
+    if (sh.military || sh.status !== 'transit' || sh.to !== city.id) continue;
     for (const [key, amount] of Object.entries(sh.cargo || { [sh.resource]: sh.amount })) {
       inbound[key] = (inbound[key] || 0) + amount;
     }
@@ -43,7 +43,7 @@ export function storageChanges(state, city, deltas) {
   if (!Object.keys(deltas).length) return [];
   const inbound = inboundStock(state, city);
   const rows = [];
-  const shipments = (state.shipments || []).filter(s => s.status === 'transit' && s.to === city.id);
+  const shipments = (state.shipments || []).filter(s => !s.military && s.status === 'transit' && s.to === city.id);
   shipments.sort((a,b) => a.arriveAt - b.arriveAt);
   for (const type of Object.keys(deltas).sort()) {
     const delta = deltas[type], keys = storageResources(type);

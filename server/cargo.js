@@ -7,7 +7,7 @@ export const cargoToll = (game, cargo, rate) => Object.entries(cargo).reduce((su
 export function inboundAmount(game, city, resource) {
   let total = 0;
   for (const sh of game.state.shipments) {
-    if (sh.status === 'transit' && sh.to === city.id) {
+    if (sh.status === 'transit' && !sh.military && sh.to === city.id) {
       total += sh.cargo ? sh.cargo[resource] || 0 : sh.resource === resource ? sh.amount : 0;
     }
   }
@@ -15,7 +15,7 @@ export function inboundAmount(game, city, resource) {
 }
 
 // Reject the whole load before any debit. Scheduled dispatch has no surrounding player transaction.
-function prepare(game, from, to, cargo, reserve, comparison, routeCache) {
+function prepare(game, from, to, cargo, reserve, comparison, routeCache, railPlan) {
   game.ready(from);
   game.ready(to);
   if (from.id === to.id) throw new Error('请选择另一座城市');
@@ -32,27 +32,33 @@ function prepare(game, from, to, cargo, reserve, comparison, routeCache) {
   }
   ensureRoom(game, to, cargo);
   const budget = from.stock.money - (cargo.money || 0) - reserve;
-  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo, comparison, routeCache);
+  const quote = game.transportQuote(from, to, keys[0], total, budget, game.transportAvailable(from), cargo, comparison, routeCache, railPlan);
   return { quote, budget, total, keys };
 }
 
-export function quoteCargo(game, user, { cityId, to, cargo }) {
+export function quoteCargo(game, user, { cityId, to, cargo, fromStation, toStation }) {
   const comparison = {};
-  prepare(game, game.city(user, cityId), game.city(user, to), cargo, 0, comparison);
+  const plan = fromStation && toStation ? {fromStation,toStation} : null;
+  prepare(game, game.city(user, cityId), game.city(user, to), cargo, 0, comparison, null, plan);
   return comparison;
 }
 
 // Contracts use this read-only preflight to size a partial load before dispatch.
-export function previewDispatch(game, from, to, cargo, reserve = 0, routeCache) {
-  const { quote, budget, total, keys } = prepare(game, from, to, cargo, reserve, null, routeCache);
+export function previewDispatch(game, from, to, cargo, reserve = 0, routeCache, railPlan) {
+  const { quote, budget, total, keys } = prepare(game, from, to, cargo, reserve, null, routeCache, railPlan);
   if (quote.fee > budget) throw new Error('运费不足');
+  if (railPlan && quote.fee > railPlan.feeCap) throw new Error('超出班次运费上限');
   if (quote.fuel && (from.stock.fuel < quote.fuel + (cargo.fuel || 0) || to.stock.fuel < quote.fuel)) throw new Error('机场燃油不足');
   if (quote.workers > game.transportAvailable(from)) throw new Error(`运输需要 ${quote.workers} 名可用运输工人`);
   return {quote, total, keys};
 }
 
-export function dispatchCargo(game, from, to, cargo, now = game.now(), reserve = 0, reason = 'transfer', routeCache) {
-  const {quote, total, keys} = previewDispatch(game, from, to, cargo, reserve, routeCache);
+export function dispatchCargo(game, from, to, cargo, now = game.now(), reserve = 0, reason = 'transfer', routeCache, railPlan) {
+  const prepared = previewDispatch(game, from, to, cargo, reserve, routeCache, railPlan);
+  return commitDispatch(game, from, to, cargo, now, reason, prepared);
+}
+
+export function commitDispatch(game, from, to, cargo, now, reason, {quote, total, keys}) {
   quote.cargo = cargo;
   const sh = game.transport(from, to, keys[0], total, from, now, quote);
   game.pay(from, cargo, reason);

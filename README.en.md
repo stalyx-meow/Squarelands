@@ -6,6 +6,12 @@ Found a city, refine ore, grow food and connect industrial centers by rail and a
 
 [简体中文](readme.md) · [Gameplay guide (Chinese)](GAMEPLAY.md) · [Roadmap (Chinese)](docs/NEXT_STEPS.md) · [Development and deployment (Chinese)](DEVELOPMENT.md) · [Releases](https://github.com/stalyx-meow/Squarelands/releases)
 
+## 2.4.0 · Continental transport
+
+Build a station in each of two cities you control. Use City planning → Rail to connect both station tiles. In Logistics, open Timetable to prioritize goods and set departure intervals. Rail operations lets you upgrade track and publish fees. Negotiate access under Transit rights. Independent AI factions can also build and operate railways.
+
+**Co-op is optional.** New and upgraded worlds start in peace. Root can enable co-op under Admin. Build barracks, buy or manufacture equipment, and open Corps to recruit infantry. Set spending and withdrawal limits, guard your cities, challenge neutral outposts or invite a player or AI supplier to support a caravan. Player attacks are disabled.
+
 ## 2.3.0 · Industrial development
 
 Build and power a school and a laboratory in one city. Open **City → Research** and start with Smelting to unlock steelworks, machinery factories and chip fabs in sequence. Trace inputs in **Storage → Production chains**, import finished goods or trade permanent licenses under **Research → Licensing**. The energy branch unlocks nuclear plants and faster battery charging and discharging.
@@ -65,6 +71,6 @@ The server stores accounts and world state in `data/game.sqlite` by default. Bef
 
 If you used the old graphical server, stop the world and open its save folder from the console, then follow the steps above. Historical releases remain available. Future releases will ship only the web game, with no desktop apps or separate update packages.
 
-The current version retains schema 2. Loading a 2.2 world creates a `backup-before-v230-*.sqlite` file on first migration. Existing buildings keep running. Stock starts at zero for the three new industrial goods. Keep existing `backup-before-v130-*.sqlite` files. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
+The current version retains schema 2. The first load of a 2.3 save creates a `backup-before-v240-*.sqlite` backup. Existing rail remains single track. Inventory, shipments and shop timers carry over. Loading a 2.2 world creates a `backup-before-v230-*.sqlite` file on first migration. Existing buildings keep running. Stock starts at zero for the three new industrial goods. Keep existing `backup-before-v130-*.sqlite` files. Downgrades require the matching pre-update database. The world freezes while the server is stopped.
 
 The source code is available under the [MIT license](LICENSE).

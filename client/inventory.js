@@ -4,7 +4,7 @@ import { occupied, storageBuilding } from '../shared/storage.js';
 
 const GROUPS=[
   {zh:'民生与能源',en:'Essentials & energy',keys:['food','goods','vegetables','clothing','meatProducts','meat','water','power','fuel']},
-  {zh:'精炼与制造',en:'Refined & manufactured',keys:['iron','copper','gold','silver','rare','steel','machinery','chips']},
+  {zh:'精炼与制造',en:'Refined & manufactured',keys:['iron','copper','gold','silver','rare','steel','machinery','chips','equipment']},
   {zh:'建材与原料',en:'Materials & ores',keys:['wood','stone','coal','oil','ironOre','copperOre','goldOre','silverOre','rareOre']}
 ];
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

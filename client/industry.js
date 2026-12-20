@@ -24,6 +24,7 @@ export function planEffects(quote,t,removal=false){
 // Show the reverse effect too, e.g. placing a station beside an existing mill.
 export function buildingInfo(state,city,b,t,productionText,preview=false,sites=siteIndex(city)) {
   const base=buildingDefinition(state.settings.buildings[b.type],b);
+  if (base.military && !state.military.enabled) return t('和平世界 · 已停用，不消耗人力和物资','Peaceful mode · Idle, no labor or supplies used');
   const known=state.research.known;
   const profile=productionProfile(city,b,base,known,sites,city.scienceCycles>0);
   let extra;

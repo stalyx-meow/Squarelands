@@ -1,4 +1,6 @@
 import { colonySupply, growthPlan, materialOrder, tradeQuote } from './bot-growth.js';
+import { railPlan } from './bot-rail.js';
+import { botMilitarySupply, militaryCityLocked } from './military.js';
 import { focuses, focusOf, industrialBuildings, industrialSupply, researchPlan, siteValue } from './bot-industry.js';
 import { randomUUID } from 'node:crypto';
 import { blockers, closurePreview } from '../shared/abandon.js';
@@ -30,10 +32,12 @@ function review(game, f) {
   const offers = s.offers.filter(o => o.owner === f.id && o.status === 'open');
   const contracts = s.contracts.filter(o => o.status === 'active' && (ids.has(o.buyer) || ids.has(o.seller)));
   const obligations = [...new Set(cities.flatMap(c => blockers(s, c)))];
+  if (cities.some(c=>militaryCityLocked(game,c)) && !obligations.includes('military')) obligations.push('military');
   const alliances = s.alliances.filter(a => a.founder === f.id || a.admins.includes(f.id) || a.members.includes(f.id));
   const plots = Object.keys(s.claims).filter(k => ids.has(s.claims[k]));
   return {
     cities:cities.length, plots:plots.length, rails:plots.filter(k => s.rails[k]).length,
+    schedules:s.railway.schedules.filter(v=>v.owner===f.id).length,
     specializations:cities.map(c=>({name:c.name,direction:c.specialization})),
     known:research?.known||[],project:research?.active?.techId,
     offers:offers.length, contracts:contracts.length, alliances:alliances.length, obligations,
@@ -118,6 +122,10 @@ export function botAction(game, user, action, p = {}) {
   if (action === 'botEdit') {
     const next = settings(game,p);
     requireValue(next.maxCities >= owned(game,f.id).length, '上限不能低于已拥有的城池数量');
+    if (!next.trade && f.trade) for (const city of owned(game,f.id)) {
+      const policy=game.state.railway.policies[city.id];
+      if (policy?.owner===f.id) Object.assign(policy,{access:'private',fee:0});
+    }
     Object.assign(f,next);
     return;
   }
@@ -209,9 +217,13 @@ function construction(game,c,f,budget) {
   options.push('waterworks','farm');
   if (c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
   options.push('vegetableFarm');
-  if (f && generates) options.push(...industrialBuildings(game,c,f,plots));
+  if (f && generates) {
+    options.push(...industrialBuildings(game,c,f,plots));
+    if (c.level>=3 && f.trade && f.profile==='expansion') options.push('station');
+  }
   for (const type of options) {
     const def = game.config.buildings[type];
+    if (type==='station' && !f?.trade) continue;
     // Reserving the first two jobs is critical in a shrinking colony. Even
     // a fully funded city cannot restore power if every worker is occupied.
     if (f && !generates && !def?.output.power) continue;
@@ -361,7 +373,7 @@ function surplus(game,c,task,now,budget,f) {
       const amount = Math.floor(Math.min(spare,bid.amount,trade.maxAmount));
       const candidate = tradeQuote(game,c,bid,amount);
       if (!candidate) continue;
-      const {quote,params} = candidate, cost = quote.freight+quote.tariff;
+      const {quote,params} = candidate, cost = quote.freight+quote.tariff+(quote.serviceFee||0);
       if (cost>budget || quote.total<=0 || quote.total<amount*shopCents(game,k,'sell')/100) continue;
       if (!sale || quote.total/amount>sale.score) sale = {action:'buyOffer',params,cost,resource:k,amount,
         income:quote.goods,score:quote.total/amount,goal:'supply'};
@@ -382,6 +394,12 @@ function choose(game,f,c,task,now) {
   const budget = Math.max(0,Math.min(task.limit-task.spent,c.stock.money-task.reserve));
   const build = f || task.care;
   const buy = f ? f.trade : task.buy, sell = f ? f.trade : task.sell;
+  if (f?.trade && game.state.military.enabled && now >= (task.escortAt||0)) {
+    task.escortAt=now+30000;
+    const receipt=botMilitarySupply(game,actor(f),c,now,budget);
+    if (receipt) return {action:'militarySupply',goal:'escortSupply',result:receipt,params:{},
+      cost:receipt.fee,amount:Object.values(receipt.cargo).reduce((n,v)=>n+v,0)};
+  }
   if (now >= (task.adjustAt||0) && (f || task.production)) {
     task.adjustAt = now+30000;
     const plan = conversion(game,c);
@@ -403,6 +421,16 @@ function choose(game,f,c,task,now) {
     }
     const support=colonySupply(game,c,f,budget);
     if (support) return support;
+    if (f.trade && now>=(task.railAt||0)) {
+      task.railAt=now+30000;
+      const plan=railPlan(game,f,c);
+      if (plan && !plan.materials) return plan;
+      if (plan && affordable(c,plan.materials,budget)) return {...plan,cost:plan.materials.money};
+      if (plan) {
+        const order=materialOrder(game,c,f,plan.materials,budget-plan.materials.money);
+        if (order) return order;
+      }
+    }
     if (now>=(task.studyAt||0)) {
       task.studyAt=now+30000;
       const study=researchPlan(game,c,f,budget);
@@ -459,7 +487,9 @@ function decide(game,entry,now) {
   if (!plan.action) return;
   const {action,params,cost=0} = plan;
   const resource = plan.resource || params.resource;
-  const result = game.action(user,action,{...params,cityId:c?.id});
+  // The escort helper accepts the first eligible invitation atomically. It
+  // already holds its cargo and transport workers when it returns a receipt.
+  const result = plan.result ?? game.action(user,action,{...params,cityId:c?.id});
   const posted = action==='offer' && game.state.offers.find(o=>o.id===result);
   if (task) {
     task.spent = Math.round((task.spent+cost)*100)/100;

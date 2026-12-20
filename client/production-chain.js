@@ -8,7 +8,7 @@ export function productionChain(state, city, key, t, format) {
   const { buildings, rules, needs } = state.settings;
   const translate = zh => t(zh, globalThis.SquarelandsI18n.entries[zh] || zh);
   const name = k => translate(RESOURCES[k][0]);
-  const list = Object.entries(buildings);
+  const list = Object.entries(buildings).filter(([,def]) => !def.military || state.military?.enabled);
   const buildingsHere = type => city.buildings.filter(b => b.type === type && !b.readyAt).length;
   const production = [], consumption = [], construction = [];
   const materials = items => Object.entries(items).filter(([,n]) => n > 0).map(([k,n]) => {

@@ -84,7 +84,7 @@ function prepare(game, user, city, order, amount, routeCache) {
   const tariff = Object.values(route.tolls).reduce((sum,rate)=>sum+cargoToll(game,cargo,rate),0);
   const quote = {
     offerId:order.id, kind, cityId:other.id, amount, priceCents:cents, goods,
-    freight:route.fee-tariff, tariff, total:rounded(goods+(bid?-route.fee:route.fee)),
+    freight:route.freight, serviceFee:route.serviceFee||0, tariff, total:rounded(goods+(bid?-route.fee:route.fee)),
     seconds:Math.max(1,Math.ceil(route.seconds)), workers:route.workers, mode:route.mode
   };
   if (budget < route.fee) quote.error = '资金不足，需预留运费和关税';
@@ -102,7 +102,7 @@ export function quoteMarket(game,user,{cityId,resource,amount,offerId}) {
   if (offerId == null) {
     const cents = shopCents(game,resource), total = payment(amount,cents);
     const shop = {kind:'shop',offerId:null,cityId:null,amount,priceCents:cents,goods:total,
-      freight:0,tariff:0,total,seconds:0,workers:0,mode:'instant'};
+      freight:0,serviceFee:0,tariff:0,total,seconds:0,workers:0,mode:'instant'};
     try {
       checkShopStock(game,resource,amount);
       ensureRoom(game,city,{[resource]:amount});
@@ -162,6 +162,8 @@ export function marketAction(game,user,city,action,p) {
   verify(p.expectedCents,q.priceCents);
   verify(p.expectedTotal,q.total);
   verify(p.expectedMode,q.mode);
+  verify(p.expectedService,q.serviceFee);
+  verify(p.expectedTariff,q.tariff);
   verify(p.expectedSeconds,q.seconds);
   verify(p.expectedWorkers,q.workers);
   if (q.error) fail(q.error);
@@ -177,7 +179,7 @@ export function marketAction(game,user,city,action,p) {
   o.shipmentId=sh.id;
   sh.offerId=o.id;
   const trades = game.state.trades ??= [];
-  trades.unshift({at:now,resource:o.resource,amount:n,goods:q.goods,freight:q.freight,tariff:q.tariff,
+  trades.unshift({at:now,resource:o.resource,amount:n,goods:q.goods,freight:q.freight,serviceFee:q.serviceFee,tariff:q.tariff,
     seller:from.id,buyer:to.id,sellerName:from.name,buyerName:to.name,sellerOwner:from.owner,buyerOwner:to.owner,kind:o.kind,offerId:o.id,shipmentId:sh.id});
   trades.length=Math.min(trades.length,game.config.trade.history);
   recordPrice(game,o.resource,q.priceCents,n,'player',now);

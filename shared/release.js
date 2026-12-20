@@ -1,17 +1,17 @@
-export const VERSION = '2.3.0';
+export const VERSION = '2.4.0';
 export const RELEASE_NOTES = {
   zh: [
-    '城池升至 3 级后，在「城市 → 城市专业化」免费选择方向。转型前可查看收益、代价和所需时间。',
-    '高炉靠近铁矿、食品加工厂靠近农牧设施可增产。规划时可查看邻接加成和排放，住宅靠近公园、学校或医院更舒适。',
-    '在同一座城建好学校和实验室，供电并安排人力，即可在「城市 → 科研」研究 5 个分支的 15 项科技。支持付费授权和互换。',
-    '依次研究冶炼、机械、自动化生产，解锁炼钢厂、机械厂和芯片厂。点「仓储 → 生产关系图」查看原料和用途。能源分支可解锁核电站。',
-    '独立人机会按发展偏好选择专业、安排产业布局和科研。城市托管保留原有权限。'
+    '在「运输 → 固定班次」选择两座自有城市的火车站，按装载顺序添加货物，设置发车间隔、最低载量和费用上限。断轨或运力不足时可转公路。',
+    '在「铁路运营」升级双轨、电气化和高速铁路，选择公开收费或按申请通行。「跨境通行」可协商价格，交通图层显示列车、流向和换乘枢纽。',
+    '新世界和旧存档默认和平。root 可在「世界管理」开启合作世界，开放兵营、军械厂和军团指挥。玩家之间无法互攻。',
+    '在「军团」预览征兵对生产的影响。为整支军团设置预算与撤退条件，在地图上挑战中立据点、驻防或邀请伙伴一起护送商队。',
+    '独立人机可铺轨、开行班次和承运护送补给。经济托管不调兵。离开后可在离线报告查看任务损耗和收益。'
   ],
   en: [
-    'At city level 3, open City → Specialization to choose a focus for free. Review costs and timing before switching.',
-    'Build furnaces near iron mines and food processors near farms. Preview bonuses and emissions. Place homes near parks, schools or hospitals for better comfort.',
-    'Staff and power a school and laboratory in one city. Open City → Research to explore 15 technologies in five branches, buy licenses or exchange them.',
-    'Research Smelting, Mechanics and Automation to produce steel, machinery and chips. Trace their uses in Storage → Production chains. The energy branch unlocks nuclear plants.',
-    'Independent AI factions now plan industrial layouts, specializations and research. Steward permissions stay unchanged.'
+    'Open Logistics → Timetable to link two of your stations. Set cargo priority, interval, minimum load and a fee limit. Road freight can cover rail outages.',
+    'Use Rail operations to upgrade to double, electrified and high-speed track. Set public fees or negotiate permits under Transit rights. The Transit layer shows trains, cargo flow and hubs.',
+    'New and upgraded worlds start in peace. Root can enable co-op under Admin to open barracks, armories and corps command. Player attacks are disabled.',
+    'Preview labor and production changes before recruiting. Set a budget and withdrawal rules, then deploy a corps to a neutral outpost, guard a city or invite a caravan supplier.',
+    'Independent AI factions can lay track, run scheduled trains and deliver escort supplies. City stewards cannot command troops. Check While away for mission losses and earnings.'
   ]
 };

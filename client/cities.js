@@ -49,7 +49,7 @@ export function renderCity(c, panel, {
         <p>${buildingInfo(state,c,b,t,productionText,false,sites)}</p>
         <div class="building-actions">
           ${b.readyAt ? `<span class="tag">${b.upgrading ? t('升级中', 'Upgrading') : t('施工中', 'Building')} · ${timeLeft(b.readyAt)}</span>`
-            : `<button class="outline" data-upgrade="${b.id}" ${b.level >= rules.maxBuildingLevel ? 'disabled' : ''}>${t('升级', 'Upgrade')}</button>`}
+            : `<button class="outline" data-upgrade="${b.id}" ${b.level >= rules.maxBuildingLevel || def.military && !state.military.enabled ? 'disabled' : ''}>${t('升级', 'Upgrade')}</button>`}
           <button data-locate="${b.id}">${t('定位', 'Locate')} · ${b.x}, ${b.y}</button>
           <button class="danger" data-demolish="${b.id}">${t('拆除', 'Demolish')}</button>
         </div>

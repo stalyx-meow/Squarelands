@@ -10,6 +10,8 @@ export function installBots(ui) {
   const profiles = {peaceful:['和平型','Peaceful'],farming:['农业型','Agricultural'],mining:['矿业型','Mining'],industry:['工业型','Industrial'],commercial:['商业型','Commercial'],transport:['交通型','Transport'],science:['科技型','Scientific'],expansion:['扩张型','Expansionist']};
   const levels = [['休闲','Casual'],['简单','Easy'],['普通','Normal'],['困难','Hard'],['专家','Expert']];
   const goals = {
+    track:['铺设铁路','Lay track'],railLand:['解锁铁路沿线地块','Extend rail corridor'],publicRail:['开放铁路通行','Open public rail access'],
+    route:['开设跨城班次','Schedule intercity freight'],escortSupply:['承运商队补给','Deliver caravan supplies'],
     specialize:['确定城市专业方向','Choose a specialization'],research:['启动科研项目','Start a project'],
     support:['运送分城启动资金与建材','Fund colony construction'],
     researchSupply:['采购科研材料','Buy research supplies'],inputs:['采购生产原料','Buy production inputs'],
@@ -67,13 +69,14 @@ export function installBots(ui) {
       <div class="form-grid"><label>${t('发展偏好','Focus')}<select name="profile">${options(profiles,f?.profile||'peaceful')}</select></label>
         <label>${t('难度','Difficulty')}<select name="difficulty">${options(Object.fromEntries(levels.map((l,i)=>[i+1,l])),f?.difficulty??3)}</select></label>
         <label>${t('城池上限','City limit')}<input name="maxCities" type="number" min="${f?.review.cities||1}" max="${max}" required value="${Math.min(f?.maxCities||1,max)}"></label></div>
-      ${check('trade',t('允许贸易','Allow trade'),f?.trade??true,t('比较到岸价，参与现货和限时求购，根据履约信用采购长期产能。','Compare delivered costs, trade spot goods, place timed bids and buy future supply based on delivery history.'))}
+      ${check('trade',t('允许贸易','Allow trade'),f?.trade??true,t('比较到岸价，参与现货、求购和长期供货，经营公共铁路及跨城班次。合作世界还可承运商队补给。','Compare delivered prices, trade goods and contracts, run public railways and schedule freight. Co-op also allows caravan deliveries.'))}
       ${check('expand',t('允许建立分城','Allow colonies'),f?.expand)}
       <small>${t('达到 3 级后按偏好选择专业方向。修改偏好不会强制已定型的城市转型。','At level 3, cities specialize based on their focus. Changing focus does not force existing cities to switch.')}</small>
       <small>${t('难度影响选址、库存预测和比价范围，不提供经济加成。','Difficulty affects site selection, forecasting and price comparisons. No economic bonuses.')}</small>
       ${sites.map(s=>`<small>${escape(s.name)} · ${label(SPECIALIZATIONS[s.direction]?.name)}</small>`).join('')}
       ${review?.known?.length?`<small>${t('已掌握','Known')} · ${review.known.map(key=>label(TECHS[key]?.name)).join(t('、',', '))}</small>`:''}
       ${review?.project?`<small>${t('研究中','Researching')} · ${label(TECHS[review.project]?.name)}</small>`:''}
+      ${review?.rails?`<small>${t('铁路','Track tiles')} ${review.rails} · ${t('跨城班次','Intercity schedules')} ${review.schedules}</small>`:''}
       ${history(f)}<button class="primary full" type="submit">${t('保存','Save')}</button></form>`);
     bind(data => submit(f?'botEdit':'botAdd',{id:f?.id,name:data.get('name')?.trim(),profile:data.get('profile'),difficulty:Number(data.get('difficulty')),maxCities:Number(data.get('maxCities')),trade:data.has('trade'),expand:data.has('expand')}));
   }

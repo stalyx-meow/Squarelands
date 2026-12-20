@@ -248,3 +248,10 @@ canvas {image-rendering:pixelated;display:block}
 #objective .trail-skip {display:block;margin:5px auto -6px}
 #objective .row-between {margin-bottom:6px}
 #world-panel:has(#planning-panel:not([hidden])) #objective {display:none}
+#world-mode {margin:12px 0 16px;border-left:5px solid var(--accent)}
+#world-mode .row-between {gap:8px;flex-wrap:wrap}
+#world-mode p {margin:7px 0 0}
+@media(max-width:510px) {
+  #nav:has([data-tab=military]:not([hidden])) button {padding-inline:0;font-size:11px}
+  html[lang=en] #nav:has([data-tab=military]:not([hidden])) button {font-size:clamp(8px,2.2vw,11px)}
+}

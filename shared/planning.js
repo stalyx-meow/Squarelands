@@ -57,6 +57,7 @@ function previewRemoval(state, city, items, known) {
     if(item.kind==='removeRail'){
       if(!state.rails[pos])return ['铁路已变化','Track changed'];
       removal.rails++;
+      (removal.trackLevels ??= {})[pos]=state.rails[pos].level||1;
       return;
     }
     const b=structures.get(pos);
@@ -71,13 +72,15 @@ function previewRemoval(state, city, items, known) {
     if(def.storage)deltas[b.type]=(deltas[b.type]||0)-def.storage*b.level;
   }
   for(const item of items){const error=include(item);if(error)issues.push({item,error});}
+  const active=b=>!s.buildings[b.type].military||state.military?.enabled;
   let demand=s.rules.civilWorkers*city.level;
-  for(const b of city.buildings)if(!b.readyAt){
+  for(const b of city.buildings)if(!b.readyAt&&active(b)){
     const def=buildingDefinition(s.buildings[b.type],b);
     demand+=def.workers*b.level;
   }
-  const busy=(city.buildings.filter(b=>b.readyAt).length+(city.upgradeAt?1:0))*s.rules.constructionWorkers;
-  const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
+  const busy=(city.buildings.filter(b=>b.readyAt&&active(b)).length+(city.upgradeAt?1:0))*s.rules.constructionWorkers;
+  const mobilized=city.militaryWorkers ?? (state.military?.corps||[]).reduce((n,unit)=>n+(unit.cityId===city.id?unit.count:0),0);
+  const labor=Math.max(0,Math.floor(city.population*s.rules.laborRatio)-mobilized-Math.max(city.transportReserve??4,city.transportWorkers||0)-Math.max(city.constructionReserve??4,busy));
   const full=siteIndex(city), kept=new Map([...full].filter(([,b])=>!selected.has(b.id)));
   Object.assign(removal,layoutDelta(state,city,kept,full,known));
   const posts=removal.effects.workers||0;
@@ -119,7 +122,7 @@ export function layoutDelta(state,city,before,after,known){
   }
   let pollution=0;
   function include(index,b,sign){
-    if(!b)return;
+    if(!b || (state.settings.buildings[b.type].military && !state.military?.enabled))return;
     const base=buildingDefinition(state.settings.buildings[b.type],b);
     const profile=productionProfile(city,b,base,known,index,city.scienceCycles>0);
     const scale=sign*terrainFactor(state,b.x,b.y,b.type,base);
@@ -131,7 +134,7 @@ export function layoutDelta(state,city,before,after,known){
   for(const key of changed){
     const old=include(before,before.get(key),-1);
     const b=after.get(key), current=include(after,b,1);
-    if(current.sources.length && (before.get(key)!==b || old.output!==current.output || old.comfort!==current.comfort)){
+    if(current?.sources.length && (before.get(key)!==b || old.output!==current.output || old.comfort!==current.comfort)){
       links.push({type:b.type,x:b.x,y:b.y,sources:current.sources});
     }
   }
@@ -165,6 +168,7 @@ export function previewPlan(state,city,items) {
       if (b.level>=rules.maxBuildingLevel) return ['已达到最高等级','Maximum level'];
     } else if (b || (x===city.x && y===city.y)) return ['该地块已有建筑','Tile occupied'];
     if (typeof type!=='string' || !Object.hasOwn(s.buildings,type)) return ['未知建筑','Unknown building'];
+    if (s.buildings[type].military && !state.military?.enabled) return ['请先开启合作世界','Enable co-op mode first'];
     const def=buildingDefinition(s.buildings[type],b);
     if (kind==='build') {
       const tech=REQUIRED_TECH[type];

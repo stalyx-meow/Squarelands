@@ -3,7 +3,7 @@ export function transitPolicy(city,from,to,state={}) {
   const policies=[from.owner,to.owner].map(owner=>playerPolicy(state,city,owner));
   return {embargo:policies.some(p=>p.embargo),tariff:Math.max(...policies.map(p=>p.tariff))};
 }
-class Heap {
+export class Heap {
   values=[];
   push(v){let i=this.values.length;this.values.push(v);while(i){const p=(i-1)>>1;if(this.values[p][0]<=v[0])break;this.values[i]=this.values[p];i=p;}this.values[i]=v;}
   pop(){const root=this.values[0],last=this.values.pop();if(this.values.length){let i=0;while(i*2+1<this.values.length){let j=i*2+1;if(j+1<this.values.length&&this.values[j+1][0]<this.values[j][0])j++;if(this.values[j][0]>=last[0])break;this.values[i]=this.values[j];i=j;}this.values[i]=last;}return root;}

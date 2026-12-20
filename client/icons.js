@@ -33,6 +33,7 @@ const sprites = {
     '               ','               ',' kkkkkkkkkkkkk ','kwwwwwwwwwwwwtk','ktwwwwwwwwwwttk','kdotwwwwwwttodk','kwoodtwwttdoowk','kwwtoorrroottwk','kwtoddfrfddotwk','ktotwdrdrdwtotk','kttwwwdddwwwttk','ktttttttttttttk',' kkkkkkkkkkkkk ']
 };
 export function sprite(name) {
+  if (name==='military') return '<canvas width="64" height="64" data-art="barracks"></canvas>';
   if (name==='cities') return '<canvas width="64" height="64" data-art="city"></canvas>';
   const paths={};
   sprites[name]?.forEach((row,y)=>[...row].forEach((color,x)=>{

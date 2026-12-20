@@ -1,3 +1,5 @@
+import { releaseRailCity } from './rail.js';
+import { assertMilitaryCityFree } from './military.js';
 import { releaseResearchCity } from './research.js';
 import { tradeShop } from './shop.js';
 import { cancelOrder } from './market.js';
@@ -10,7 +12,10 @@ const fail=message=>{throw new Error(message);};
 const neighbors=(x,y)=>[[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
 export function territoryCapacity(c){return (2*c.level+1)**2;}
 function settleOwnership(game,c,owner){
+  assertMilitaryCityFree(game,c);
+  releaseRailCity(game,c);
   releaseResearchCity(game,c);
+  for (const [key,rail] of Object.entries(game.state.rails)) if (game.state.claims[key]===c.id) rail.owner=owner.id;
   for(const o of game.state.offers.filter(o=>o.cityId===c.id&&o.status==='open'))cancelOrder(game,c,o);
   for(const ct of game.state.contracts.filter(ct=>ct.status==='active'&&(ct.seller===c.id||ct.buyer===c.id))){const seller=game.state.cities.find(c=>c.id===ct.seller),buyer=game.state.cities.find(c=>c.id===ct.buyer);if(buyer)game.credit(buyer,'money',ct.escrow);if(seller)game.credit(seller,'money',ct.collateral);ct.escrow=ct.collateral=0;ct.remaining=0;ct.status='cancelled';}
   game.state.pendingActions=game.state.pendingActions.filter(a=>a.cityId!==c.id);
@@ -73,13 +78,13 @@ export function featureAction(game,user,action,p){
   if(action==='autoSupply')c.autoSupply=!!p.value;
   if(action==='cancelPending')game.state.pendingActions=game.state.pendingActions.filter(a=>a.cityId!==c.id);
   if(action==='convertFarm'){const b=c.buildings.find(b=>b.id===p.buildingId);if(!b||b.readyAt||!['farm','vegetableFarm'].includes(b.type))fail('只能转换已完工的粮田或蔬菜田');b.type=b.type==='farm'?'vegetableFarm':'farm';}
-  if(action==='sellCity'){if(p.price!==null&&(!Number.isSafeInteger(p.price)||p.price<1||p.price>100000000))fail('售价须为 1–100000000 的整数');if(c.readyAt||c.upgradeAt||c.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能出售');if(p.price!==null&&!game.state.cities.some(v=>v.id!==c.id&&v.owner===user.id&&!v.readyAt))fail('需要保留另一座已建成城池收取售款');c.salePrice=p.price;}
+  if(action==='sellCity'){if(p.price!==null)assertMilitaryCityFree(game,c);if(p.price!==null&&(!Number.isSafeInteger(p.price)||p.price<1||p.price>100000000))fail('售价须为 1–100000000 的整数');if(c.readyAt||c.upgradeAt||c.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能出售');if(p.price!==null&&!game.state.cities.some(v=>v.id!==c.id&&v.owner===user.id&&!v.readyAt))fail('需要保留另一座已建成城池收取售款');c.salePrice=p.price;}
 
   return true;
 }
 const limitBase=(g,c,k)=>g.capacity(c,k==='money'?undefined:k);
-export const supplyLimit=(g,c,k)=>{if(k==='power')return null;const value=Object.hasOwn(c.supplyThresholds,k)?c.supplyThresholds[k]:limitBase(g,c,k)*g.config.automation.supplyRatio;if(value===null)return null;const sale=k==='money'?null:saleLimit(g,c,k);return Math.min(value,sale===null?Infinity:sale);};
-export const saleLimit=(g,c,k)=>k==='power'?null:Object.hasOwn(c.thresholds,k)?c.thresholds[k]:limitBase(g,c,k)*g.config.automation.saleRatio;
+export const supplyLimit=(g,c,k)=>{if(k==='power'||(k==='equipment'&&!g.state.military.enabled))return null;const value=Object.hasOwn(c.supplyThresholds,k)?c.supplyThresholds[k]:limitBase(g,c,k)*g.config.automation.supplyRatio;if(value===null)return null;const sale=k==='money'?null:saleLimit(g,c,k);return Math.min(value,sale===null?Infinity:sale);};
+export const saleLimit=(g,c,k)=>k==='power'||(k==='equipment'&&!g.state.military.enabled)?null:Object.hasOwn(c.thresholds,k)?c.thresholds[k]:limitBase(g,c,k)*g.config.automation.saleRatio;
 function donorReserve(game,c,resource){return Math.max(supplyLimit(game,c,resource)||0,resource==='money'?100:Math.ceil(c.population*(game.config.needs[resource]||0)*2));}
 export function sendSupply(game,from,to,resource,requested,now=game.now()){
   const spare = Math.floor(from.stock[resource] - donorReserve(game,from,resource));

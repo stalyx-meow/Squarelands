@@ -16,6 +16,8 @@
 | `server/game.js` | 权威模拟、建设、生产、人口、合约、运输、寻路与领地 |
 | `server/features.js` | 统一补货、阈值出售、城市收购与消息 |
 | `server/settings.js` | 世界参数的默认值、范围与关联校验 |
+| `server/rail.js`、`rail-route.js`、`bot-rail.js` | 轨道等级、班次、通行许可、运输报价、独立人机线路规划 |
+| `server/military*.js`、`shared/military.js` | 合作世界、任务结算、军需运单、征兵和补充公式 |
 | `server/state.js` | 存档版本、迁移与库存校验 |
 | `server/routing.js` | 最小堆寻路与玩家通行覆盖 |
 | `shared/money.js` | 整数分计价与锁定结算金额 |
@@ -54,6 +56,8 @@ npm start
 | `ROOT_PASSWORD` | 首次随机生成 | 仅首次创建 root 生效，随机密码打印在终端 |
 | `TRUSTED_PROXIES` | 空 | 逗号分隔的可信代理 IP/CIDR；仅信任这些来源转发的客户端 IP |
 | `COOKIE_SECURE` | 未开启 | 设置 `1` 后 Cookie 标为 Secure，供 HTTPS 反代使用 |
+
+从 2.3 升级至 2.4 时，首次启动会在存档目录自动生成 `backup-before-v240-时间.sqlite`，保留 schema 2，新增 `continentVersion: 1`。仅第一次迁移生成备份。回退版本需停服并恢复配套的旧数据库。
 
 升级时先停服并备份整个存档目录。旧图形服务端可在停服后从控制台打开存档目录，将其内容复制到新版 `data/`，或用 `DATA_DIR` 指向包含 `game.sqlite` 的目录。
 
@@ -114,6 +118,8 @@ npm test
 # 运行网页测试需要 Google Chrome
 npm run test:web
 ```
+
+`test/migration24.test.js` 默认从临时库模拟 2.3 数据，也可用 `SQUARELANDS_LEGACY_ROOT` 指向含 server、client、shared 和 package.json 的 2.3 源码目录，实际启动旧版创建测试世界。测试只使用新建的临时存档。网页联测包含双账号跨境换乘、撤销通行、合作护送与恢复和平。
 
 测试覆盖地图生成、领地、建设、生产、人口、贸易、运输、登录与权限、HTTP / TCP 通信、存档恢复和失败回滚。发布前还应在临时世界中检查注册、登录、建城、切换城池、地块建造和贸易，分别验证电脑和手机尺寸下的网页。
 

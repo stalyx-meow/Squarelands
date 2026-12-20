@@ -2,6 +2,7 @@ import { capacityFor, occupied, storageGroup } from './storage.js';
 
 // Used by both the confirmation sheet and the authoritative transaction.
 export const reasons = {
+  military: ['先召回并解散本城军团，等待护送任务结束','Recall and disband local corps and finish escorts'],
   building: ['等待本城和建筑施工、升级完成', 'Wait for construction and upgrades to finish'],
   founding: ['等待本城派出的建城队返回', 'Wait for the founding crew to return'],
   selling: ['先撤销城池出售挂牌', 'Cancel the city sale listing'],
@@ -14,6 +15,7 @@ export function blockers(state, city) {
   const id = city.id, result = [];
   if (city.readyAt || city.upgradeAt || city.buildings.some(b => b.readyAt)) result.push('building');
   if (state.cities.some(c => c.foundingSource === id && c.readyAt)) result.push('founding');
+  if (city.militaryLocked) result.push('military');
   if (city.salePrice) result.push('selling');
   if (state.offers.some(o => o.cityId === id && o.status === 'open')) result.push('offers');
   if (state.contracts.some(c => c.status === 'active' && [c.seller, c.buyer].includes(id))) result.push('contracts');
@@ -24,10 +26,11 @@ export function blockers(state, city) {
 export function closurePreview(state, city, destination, last) {
   const plots = Object.keys(state.claims).filter(key => state.claims[key] === city.id);
   const rails = plots.filter(key => state.rails[key]);
+  const lines = (state.railway?.schedules || []).filter(s=>s.cityId===city.id || s.to===city.id).map(s=>s.id).sort();
   const routes = state.cities.reduce((count, c) => count + (c.transferRules || []).filter(r => c.id === city.id || r.to === city.id).length, 0);
   const inbound = {}, saved = {}, lost = {}, assigned = {};
   if (destination) for (const sh of state.shipments) {
-    if (sh.to !== destination.id || sh.status !== 'transit') continue;
+    if (sh.military || sh.to !== destination.id || sh.status !== 'transit') continue;
     for (const [key,n] of Object.entries(sh.cargo || {[sh.resource]:sh.amount})) inbound[key] = (inbound[key] || 0) + n;
   }
   for (const [key,n] of Object.entries(city.stock)) {
@@ -43,6 +46,7 @@ export function closurePreview(state, city, destination, last) {
   }
   // The inventory changes on every tick. Bind confirmation to the permanent changes,
   // and check the accepted loss limit separately so new overflow cannot be silent.
-  const signature = JSON.stringify([city.level,city.buildings.map(b=>[b.id,b.level,b.type]),plots.sort(),rails.sort(),routes,last]);
-  return { plots, rails, routes, saved, lost, signature };
+  const signature = JSON.stringify([city.level,city.buildings.map(b=>[b.id,b.level,b.type]),plots.sort(),
+    rails.sort().map(k=>[k,state.rails[k].level||1]),routes,lines,last]);
+  return { plots, rails, routes, schedules:lines.length, saved, lost, signature };
 }

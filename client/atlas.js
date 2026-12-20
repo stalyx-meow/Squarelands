@@ -926,6 +926,29 @@ function architecture(r, type, colors, level) {
   else if (Object.hasOwn(minerals,type)||type==='quarry') excavation(r,type);
   else if (type==='school'||type==='hospital'||type==='wall') civic(r,type,colors);
   else if (type==='mall') storefront(r,colors);
+  else if (type==='barracks') {
+    flag(r,13,1,redRoof);
+    box(r,3,13,26,15,ivory,'#af8d71');
+    roof(r,1,7,30,10,greenRoof);
+    windows(r,5,19,5);
+    box(r,11,14,10,14,'#dfa056','#ad6443');
+    roof(r,8,9,16,8,greenRoof);
+    r(13,22,6,6,ink); r(14,23,4,4,wood);
+    r(13,17,6,4,ink); r(14,17,4,4,'#b03033');
+    r(15,18,2,2,'#ffdc65');
+    for (const x of [2,26]) box(r,x,22,4,6,'#fbd38e',wood);
+  }
+  else if (type==='armory') {
+    box(r,21,2,6,18,'#ac7866','#78433a');
+    for (const y of [4,8]) r(22,y,4,2,'#ffd79c');
+    box(r,3,13,26,15,'#b6c6ce','#647491');
+    roof(r,1,7,30,10,blueRoof);
+    windows(r,6,19,4);
+    box(r,11,17,10,11,'#ffac52','#c35532');
+    r(13,20,6,8,ink); r(14,23,4,4,'#ff6942'); r(15,24,2,3,'#ffdd66');
+    r(2,21,8,7,ink); r(3,22,6,4,'#7089a8'); r(3,22,6,1,white);
+    r(20,21,10,3,ink); r(23,24,4,3,ink);r(21,27,8,1,ink);r(21,21,8,1,'#8594a4');
+  }
   else if (type==='station') station(r,colors);
   else if (type==='airport') airport(r);
   else if (type==='wind') turbine(r);

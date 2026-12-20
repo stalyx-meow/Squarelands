@@ -96,7 +96,7 @@ function settleCycle(game, ct, from, to, now, routes) {
     ct.collateral = 0;
   }
   (ct.history ??= []).push({
-    cycle, at:now, status, amount, paid, refund, penalty, freight:shipment?.fee ?? 0,
+    cycle, at:now, status, amount, paid, refund, penalty, freight:shipment?.freight ?? 0, serviceFee:shipment?.serviceFee ?? 0, tariff:shipment?.tariffs ?? 0,
     escrow:ct.escrow, collateral:ct.collateral, released, ...(reason && {reason, reasonEn})
   });
 }

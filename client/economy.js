@@ -8,10 +8,10 @@ export function depletion(amount, rate, seconds) {
 }
 
 // At zero stock the net rate can be zero too. Keep warning if a plant still needs it.
-export function stockWarnings(city, settings) {
+export function stockWarnings(city, settings, coop = false) {
   const demanded = new Set(Object.keys(settings.needs).filter(k => settings.needs[k] > 0));
   for (const b of city.buildings) {
-    if (b.readyAt) continue;
+    if (b.readyAt || (!coop && settings.buildings[b.type].military)) continue;
     const { input } = buildingDefinition(settings.buildings[b.type], b);
     for (const [key,n] of Object.entries(input)) if (n > 0) demanded.add(key);
   }
@@ -38,7 +38,7 @@ export function summarize(periods) {
   return { rows, income, expense, net: income - expense };
 }
 
-export function installEconomy({ $, getState, current, language, escape, act, openDialog, closeDialog, drafts, toast }) {
+export function installEconomy({ $, getState, current, language, escape, act, openDialog, closeDialog, drafts, toast, showTab }) {
   const t = (zh, en) => language() === 'en' ? en : zh;
   const format = n => n.toLocaleString(language(), { maximumFractionDigits: 2 });
   const signed = n => (n > 0 ? '+' : '') + format(n);
@@ -57,7 +57,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     if (!panel.querySelector('.warehouse-capacity') || panel.querySelector('.eco-forecast')) return;
     const { settings } = getState();
     const seconds = settings.rules.cycleSeconds;
-    const low = stockWarnings(city, settings);
+    const low = stockWarnings(city, settings, getState().military.enabled);
     const alerts = [];
     for (const row of panel.querySelectorAll('.warehouse-row[data-resource]')) {
       const key = row.dataset.resource;
@@ -94,7 +94,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
   function stockFlows(id, previous = false) {
     const book = getState().economy.books[id];
     if(!book) return;
-    const reasons = {output:t('生产','Produced'), input:t('原料与用电','Inputs'), consume:t('居民消费','Residents'),
+    const reasons = {military:t('军团与护送','Corps and escorts'),output:t('生产','Produced'), input:t('原料与用电','Inputs'), consume:t('居民消费','Residents'),
       research:t('科研','Research'), science:t('科技城投入','Science funding'),
       loss:t('仓满损耗与弃电','Overflow and energy losses'), transfer:t('运输','Shipments'), freight:t('机场用油','Airport fuel'),
       shop:t('官方商城','Shop'), trade:t('贸易','Trade'), escrow:t('挂单与撤回','Listings'), autoSale:t('自动出售','Auto sales'), construction:t('建设与拆除','Construction')};
@@ -112,6 +112,7 @@ export function installEconomy({ $, getState, current, language, escape, act, op
     const periods = range === 'total' ? [book.total] : range === 'current' ? [book.current] : book.recent.slice(0, 6).concat(book.current);
     const { income, expense, net, rows } = summarize(periods);
     const categories = {
+      military:t('军费与任务收益','Corps and missions'),railService:t('铁路服务费','Rail service'),
       nuclearFuel:t('核燃料服务费','Nuclear fuel service'),
       research:t('科研','Research'), license:t('技术授权','Technology licenses'), specialize:t('城市转型','City transition'),
       tourism:t('旅游','Tourism'), commerce:t('贸易服务','Trade services'), science:t('科技城投入','Science funding'),
@@ -134,10 +135,16 @@ export function installEconomy({ $, getState, current, language, escape, act, op
   }
   function offline() {
     const report = getState().economy.report;
+    const m = report?.military;
     const date = value => new Date(value).toLocaleString(language(), { dateStyle: 'short', timeStyle: 'short' });
     openDialog(`<section class="eco-dialog" data-no-i18n><h2>${t('离线报告','While away')}</h2>
       <p class="muted">${t('所有设备离开世界超过一分钟后，重新连接时记录各城变化。停服期间不会生产。','Changes are recorded when you return after a minute away on all devices. Production stops when the server is off.')}</p>
-      ${report ? `<h3>${date(report.from)} → ${date(report.to)}</h3>${report.cities.map(c => {
+      ${report ? `<h3>${date(report.from)} → ${date(report.to)}</h3>
+        ${m ? `<article class="info-card spaced"><h3>${t('军团与护送','Corps and escorts')}</h3>
+          <p>${t('成功','Successful')} ${m.success} / ${m.completed} · ${t('其中承运','Supply runs')} ${m.supplied} · ${t('损兵','Losses')} ${m.losses}</p>
+          <p>${t('已结任务净收入','Net proceeds from completed missions')} <b>${signed(m.net)}</b></p>
+          ${getState().military.enabled ? `<button class="outline" id="offline-missions">${t('查看战报','View reports')}</button>` : ''}</article>` : ''}
+        ${report.cities.map(c => {
         const amounts = Object.entries(c.stock || {}).filter(([k]) => k !== 'money');
         return `<article class="info-card spaced"><h3>${escape(c.name)}</h3>
           ${c.acquired || c.sold ? `<p>${c.sold ? t('已转出','Transferred out') : t('新增城池','New city')}</p>` : `
@@ -147,6 +154,11 @@ export function installEconomy({ $, getState, current, language, escape, act, op
           ${amounts.length ? `<div class="mini-resource-grid">${amounts.map(([k,v]) => `<span class="tag ${v < 0 ? 'eco-down' : ''}">${title(k)} ${signed(v)}</span>`).join('')}</div>` : ''}`}
         </article>`;
       }).join('')}` : `<p>${t('暂无离线记录。','No report yet.')}</p>`}</section>`);
+    $('#offline-missions')?.addEventListener('click',()=>{
+      closeDialog();
+      showTab('military');
+      $('#military-panel [data-mil-tab="reports"]')?.click();
+    });
   }
   function templateList(city) {
     const list = getState().economy.templates;

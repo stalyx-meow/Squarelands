@@ -1,7 +1,7 @@
 import { payment, priceCents } from '../shared/money.js';
 import { ensureRoom } from './storage.js';
 
-const scarce = new Set(['gold', 'rare', 'fuel', 'machinery', 'chips']);
+const scarce = new Set(['gold', 'rare', 'fuel', 'machinery', 'chips', 'equipment']);
 const essential = new Set(['food', 'water']);
 const windows = {
   '1h': [3600000, 60000],

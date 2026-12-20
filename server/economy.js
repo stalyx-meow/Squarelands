@@ -56,8 +56,8 @@ function account(game, user) {
   return accounts[`user:${user.id}`] ??= { templates: [] };
 }
 
-function snapshot(game, cities, time) {
-  return { time, cities: cities.map(c => ({
+function snapshot(game, cities, time, lastMission) {
+  return { time, lastMission, cities: cities.map(c => ({
     id: c.id, name: c.name, level: c.level, ready: !c.readyAt, population: c.population,
     stock: { ...c.stock }, deliveries: book(game, c).deliveries,
     built: c.buildings.reduce((n,b) => n + (b.readyAt && !b.upgrading ? 0 : b.level), 0)
@@ -92,9 +92,20 @@ export function economyView(game, user, now = Date.now()) {
   const manager = account(game, user);
   const previous = manager.seen;
   if (!previous || now - previous.time >= 5000 || cities.length !== previous.cities.length) {
-    const current = snapshot(game, cities, now);
+    const reports = game.state.military.reports.filter(r => r.owner === user.id);
+    const current = snapshot(game, cities, now, reports[0]?.id);
     if (previous && now - previous.time >= 60000 && (previous.cities.length || cities.length)) {
       manager.report = changes(previous, current);
+      // A report ID also separates missions resolved on the same simulation tick.
+      const boundary = reports.findIndex(r => r.id === previous.lastMission);
+      const recent = boundary < 0 ? reports : reports.slice(0, boundary);
+      if (recent.length) manager.report.military = {
+        completed:recent.length,
+        success:recent.filter(r => r.success).length,
+        supplied:recent.filter(r => r.role === 'supplier').length,
+        losses:recent.reduce((n,r) => n + (r.role === 'guard' ? r.before + r.reinforcements - r.after : 0),0),
+        net:recent.reduce((n,r) => n + r.reward - r.spent,0)
+      };
     }
     manager.seen = current;
   }

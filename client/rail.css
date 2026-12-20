@@ -1,0 +1,43 @@
+.rail-board {
+  margin-bottom:22px;
+  border-block:2px solid #ac976b;
+  background:#fbf0ce;
+  padding:14px 16px;
+}
+.rail-heading,.rail-title,.rail-actions {display:flex;align-items:center;gap:10px}
+.rail-heading,.rail-actions {flex-wrap:wrap}
+.rail-title {min-width:0}
+.rail-title canvas {flex:none;width:48px;height:48px}
+.rail-title span,.rail-badge span {font-size:13px;color:var(--muted)}
+.rail-title h3,.rail-badge strong {font-size:16px;color:var(--ink)}
+.rail-badge {display:grid;border-inline-start:1px solid #c7b07a;padding-inline-start:14px}
+.rail-badge strong {color:var(--accent)}
+.rail-board .rail-actions :is(.outline,.primary), .rail-grade .outline {padding-inline:12px}
+.rail-board .rail-actions .danger {color:var(--danger)}
+.rail-line {padding-top:14px;margin-top:14px;border-top:1px dashed #bca77c}
+.rail-line .tag {font-size:14px}
+.rail-line .rail-actions button {min-height:36px;padding-block:6px}
+#dialog:has(.rail-dialog) {width:min(620px,94vw)}
+.rail-dialog .rail-title {padding:8px 12px;background:#f4e5ba;border-radius:7px}
+.rail-grade {display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0}
+.rail-grade small {color:#934817}
+#rail-estimate {white-space:pre-line}
+#rail-schedule-form .muted {line-height:1.45}
+.rail-grid label {justify-content:flex-end}
+.rail-grid,#rail-items>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+#rail-items>div {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 40px 40px;align-items:end;gap:2px 8px;margin-top:8px}
+#rail-items .outline {padding:0}
+#rail-items small {font-size:13px}
+@media (max-width:560px) {
+  .rail-board {padding:11px 10px}
+  .rail-board .rail-actions {gap:8px}
+  .rail-heading {justify-content:space-between;flex:1 1 100%}
+  .rail-title canvas {width:36px;height:36px}
+  .rail-board .rail-actions :is(.outline,.primary) {padding-inline:7px;font-size:13px}
+  .rail-board .rail-actions {width:100%}
+  .rail-board .rail-actions>button {flex:1 1 auto}
+  .rail-line .row-between,.rail-grade {gap:6px}
+  .rail-grid {gap:9px}
+  #rail-items>div {grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 34px 34px;column-gap:5px}
+  #rail-items :is(input,select),.rail-grid :is(input,select) {padding-inline:6px}
+}

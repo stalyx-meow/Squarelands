@@ -7,6 +7,7 @@ import { installBots } from './bots.js';
 import { installEconomy } from './economy.js';
 import { installPlanning, storageLabel, storagePreview } from './planning.js';
 import { previewPlan } from '/shared/planning.js';
+import { installMilitary } from './military.js';
 import { installCargo } from './cargo.js';
 import { installMap } from './map.js';
 import { installTile } from './tile.js';
@@ -45,7 +46,9 @@ const ui={$,escape,number,act,api,openDialog,closeDialog,refresh,getState,curren
 const industry=installIndustry(ui);
 const research=installResearch(ui);
 const bots=installBots(ui);
-const empire=installEmpire(ui);
+const empire=installEmpire({...ui,openRail:id=>{
+  cityId=id; selected=null; showTab('logistics'); $('#rail-manage')?.click();
+}});
 const features=installFeatures(ui);
 const market=installMarket({...ui,cityBy,empty,startFound});
 const tile=installTile({...ui,openResearch:()=>{section='research';showTab('cities');},empire,costText,productionText,clientBuildingCost,upgradeDialog,demolishDialog,onFounded});
@@ -59,14 +62,23 @@ const locale=globalThis.SquarelandsI18n.install({
 });
 const economy=installEconomy({...ui,drafts});
 const planning=installPlanning({...ui,map,pickBuilding:tile.pickBuilding,clearSelection:()=>{selected=mode=null;render();}});
-const tutorial=installTutorial({...ui,startFound,chooseBuild,openPlan:type=>{
+function openPlan(type){
   selected=mode=null;
   showTab('world');
   map.centerCity();
   if(type)planning.startBuild(type);
   else if(!planning.active())$('#open-planning').click();
+}
+const tutorial=installTutorial({...ui,startFound,chooseBuild,openPlan});
+const renderLogistics=installCargo({...ui,cityBy,ownCities,openPlan:(id,type)=>{
+  cityId=id;
+  openPlan(type);
+  if(!type)$('#planning-panel [data-tool=rail]')?.click();
 }});
-const renderLogistics=installCargo({...ui,cityBy,ownCities});
+const military=installMilitary({...ui,map,planning,ownCities,cityBy,
+  clearSelection:()=>{selected=mode=null;},selectCity:id=>{cityId=id;},
+  openTransfer:()=>{showTab('logistics');$('#transfer')?.click();}
+});
 $('.version').textContent='Squarelands  v'+VERSION;
 function toast(message,error=false){
   const el=document.createElement('div');
@@ -94,6 +106,7 @@ dialog.addEventListener('click',e=>{
 async function api(url,data){const response=await fetch(url,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});const result=await response.json();if(!response.ok){const error=new Error(result.error||'请求失败');error.status=response.status;error.shortage=result.shortage;throw error;}return result;}
 async function act(action,p={},message='操作已完成'){try{const result=await api('/api/action',{action,...p});session.invalidate();if(result.result?.pending)toast('正在自动调配物资，到货后执行');else if(message)toast(message);const formFor={policy:p.playerId?'player-policy':'policy-form',threshold:'threshold-form',constructionReserve:'builders-form',transportReserve:'freight-reserve-form',supplyThreshold:'supply-threshold-form',dispatchPolicy:'dispatch-policy-form',transferRule:'periodic-transfer-form',sellCity:'sale-form'}[action];if(formFor)drafts.delete(`${p.cityId}:${formFor}`);await refresh();return true;}catch(error){if(error.shortage&&!p.shortageMode)empire.shortage(error,action,p);else toast(error.message,true);return false;}}
 function resetSession(){
+  military.reset();
   economy.reset();
   planning.close();
   session.invalidate();
@@ -122,7 +135,7 @@ async function refresh(){
     else if(!state)$('#auth-error').textContent=error.message;
     return;
   }
-  if(state && state.world.seed!==data.world.seed){selected=mode=null;planning.close();economy.reset();map.reset();closeDialog();}
+  if(state && state.world.seed!==data.world.seed){selected=mode=null;planning.close();military.reset();economy.reset();map.reset();closeDialog();}
   if(!data.world.tiles&&state)data.world.tiles=state.world.tiles;
   state=data;
   sessionKnown=true;
@@ -302,13 +315,16 @@ function renderHud(c){
 function render(){
   if(!state)return;
   if(tab==='admin'&&state.user.role!=='root')tab='world';
+  const coop=state.military.enabled;
+  $('#nav [data-tab=military]').hidden=!coop;
+  if(!coop && tab==='military')tab='world';
   const c=current(),world=tab==='world';
   renderHud(c);
   $('.workspace').hidden=world;
   $('#world-panel').inert=!world;
   $$('.tab-panel').forEach(p=>p.hidden=p.id!==tab+'-panel');
   if(!world){
-    const titles={cities:'城市管理',inventory:'城市仓储',market:'全球贸易',logistics:'运输网络',alliance:'国家与联盟',messages:'广播与私信',admin:'世界管理'};
+    const titles={cities:'城市管理',inventory:'城市仓储',market:'全球贸易',logistics:'运输网络',military:'军团指挥',alliance:'国家与联盟',messages:'广播与私信',admin:'世界管理'};
     $('#page-title').innerHTML=sprite(tab)+titles[tab];
     paintBuildings($('#page-title'));
     const panel=$('#'+tab+'-panel');
@@ -330,12 +346,13 @@ function render(){
   }
   economy.render(tab,section);
   renderObjective(c);
-  planning.render(world,!!selected||!!mode);
+  planning.render(world,!!selected||!!mode||military.active());
+  military.render(tab);
   if(world)map.draw();
 }
 function renderObjective(c){
   $('#restart-tutorial span').textContent=t('新手引导','Getting started');
-  tutorial.render(tab!=='world'||!!selected||!!mode);
+  tutorial.render(tab!=='world'||!!selected||!!mode||military.active());
   $('#found-banner').hidden=!mode||tab!=='world';
   $('#found-banner span').textContent=mode==='build'?t('选择城内的空地','Pick an empty city tile'):t('选择无主的平原、丘陵或高原','Choose unclaimed plains, hills or highlands');
 }
@@ -353,6 +370,7 @@ function chooseBuild(){
   render();
 }
 function onSelect(x,y){
+  if(!mode && !planning.active() && military.select(x,y))return;
   const owner=cityBy(state.claims[`${x},${y}`]);
   if(mode==='build'){
     if(!owner||owner.id!==cityId||owner.x===x&&owner.y===y||owner.buildings.some(b=>b.x===x&&b.y===y)){
@@ -392,6 +410,7 @@ $('#cancel-found').onclick=()=>{mode=null;render();};
 document.addEventListener('keydown',e=>{
   if(!state||dialog.open||e.key!=='Escape')return;
   if($('.popover:not([hidden])'))closeMenus();
+  else if(military.active())military.cancel();
   else if(planning.active())planning.close();
   else if(tab!=='world')showTab('world');
   else{mode=selected=null;render();}
@@ -440,7 +459,7 @@ function demolishDialog(c,b){
 }
 function empty(icon,text,go,label){return `<div class="empty-state"><span class="empty-icon">${icon}</span>${text}${label?`<br><button class="outline spaced" data-go="${go}">${label} →</button>`:''}</div>`;}
 async function renderAdmin(){try{const data=await api('/api/admin');if(tab!=='admin')return;$('#admin-panel').innerHTML=`<div class="notice">root 操作立即影响共享世界，所有资源调整与世界操作会记录在动态中。</div><div class="row-between"><h2 class="panel-title">世界控制</h2><button class="outline" id="admin-pause">${state.paused?'恢复世界':'暂停世界'}</button></div><div class="metrics"><article class="info-card"><h3>账号</h3><div class="value">${data.users.length}</div></article><article class="info-card"><h3>城邦</h3><div class="value">${data.stats.cities}</div></article><article class="info-card"><h3>活跃合约</h3><div class="value">${data.stats.contracts}</div></article></div><div class="row-between"><button class="outline" id="admin-settings">世界参数</button><button class="outline" id="admin-shop">刷新官方商城</button><button class="outline" id="admin-password">修改 root 密码</button><button class="outline danger" id="admin-reset">重置世界</button></div><h2 class="panel-title spaced">物资发放</h2><form id="grant-form" class="form-grid"><label>目标城池<select name="cityId">${state.cities.map(c=>`<option value="${c.id}">${escape(c.name)} / ${escape(c.ownerName)}</option>`).join('')}</select></label><label>物资<select name="resource">${Object.keys(RESOURCES).map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('')}</select></label><label>发放数量<input type="number" min="1" max="1000000" name="amount" value="500" required></label><div><button class="outline spaced">确认发放</button></div></form><h2 class="panel-title spaced">账号管理</h2>${data.users.map(u=>`<div class="admin-row"><span>${escape(u.username)} <span class="tag">${u.role==='root'?'ROOT':u.banned?'已封禁':'玩家'}</span></span>${u.role!=='root'?`<button data-ban="${u.id}" data-value="${!u.banned}" class="${u.banned?'':'danger'}">${u.banned?'解封':'封禁账号'}</button>`:''}</div>`).join('')}`;
-    empire.adminControls($('#admin-panel'),data);bots.render('admin');$('#admin-settings').onclick=features.settings;installClock($('#admin-panel'),adminAct,getState,t);$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
+    empire.adminControls($('#admin-panel'),data);bots.render('admin');$('#admin-settings').onclick=features.settings;installClock($('#admin-panel'),adminAct,getState,t);installWorldMode();$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
   }catch(e){toast(e.message,true);}}
 async function adminAct(p){try{await api('/api/admin',p);session.invalidate();toast('管理操作已完成');await refresh();await renderAdmin();return true;}catch(e){toast(e.message,true);return false;}}
 $('#help-button').onclick=()=>openDialog(guideHTML(state,locale.language()));
@@ -453,3 +472,28 @@ setInterval(()=>{
   $('#connection').classList.toggle('stale',stale);
   $('#connection').title=stale?'连接中断，正在重试':'已连接';
 },2000);
+
+function installWorldMode() {
+  const active=state.military.enabled;
+  const section=document.createElement('section');
+  section.id='world-mode';
+  section.className='info-card';
+  section.dataset.noI18n='';
+  section.innerHTML=`<div class="row-between"><h3>${active?t('合作世界','Co-op world'):t('和平世界','Peaceful world')}</h3>
+    <button class="outline" id="military-mode">${active?t('恢复和平','Return to peace'):t('开启合作世界','Enable co-op')}</button></div>
+    <p>${t('合作模式开放兵营、军团和商队护送。所有玩家仍可安心经营，玩家之间不能互攻。','Co-op unlocks barracks, corps and caravan escorts. Players cannot attack each other.')}</p>`;
+  $('#clock-controls').after(section);
+  $('#military-mode').onclick=()=>{
+    const title=active?t('恢复和平世界','Return to peace'):t('开启合作世界','Enable co-op');
+    openDialog(`<section data-no-i18n><h2>${title}</h2>
+      <p>${active?t(`全服还有 ${state.military.worldCorpsCount} 支军团。各玩家须先结束任务并解散自己的军团。恢复和平后，军事设施将停产，不再占用人力。`,`${state.military.worldCorpsCount} corps remain worldwide. Players must end missions and disband their own corps first. Military facilities will stop using workers and supplies.`):
+        t('全服将开放军团指挥和中立据点，玩家可自愿征兵或承运商队。只有主动征兵的城市会调出工人。','Unlock corps and neutral camps for this world. Players can recruit or supply caravans. Only recruiting cities will assign workers to corps.')}</p>
+      <button class="primary full spaced" id="confirm-military-mode" ${active&&state.military.worldCorpsCount?'disabled':''}>${title}</button></section>`);
+    $('#confirm-military-mode').onclick=async event=>{
+      event.currentTarget.disabled=true;
+      const changed=await act('militaryMode',{enabled:!active},t('世界规则已更新','World rules updated'));
+      if(changed){closeDialog();await renderAdmin();}
+      else if($('#confirm-military-mode'))$('#confirm-military-mode').disabled=false;
+    };
+  };
+}

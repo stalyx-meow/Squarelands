@@ -45,7 +45,7 @@ export function installContracts(ui) {
   function cycleRows(ct) {
     return [...ct.history].reverse().map(h=>`<div class="trade-cycle">
       <b>${t(`第 ${h.cycle} 期`,`Cycle ${h.cycle}`)} · ${status(h.status)} · ${h.amount} / ${ct.amount}</b>
-      <span>${t('货款','Paid')} ${money(h.paid)} · ${t('运费','Freight')} ${money(h.freight)}
+      <span>${t('货款','Paid')} ${money(h.paid)} · ${t('运费','Freight')} ${money(h.freight)}${h.serviceFee!=null?` · ${t('服务费','Service')} ${money(h.serviceFee)} · ${t('关税','Tariff')} ${money(h.tariff)}`:''}
       · ${t('退款','Refund')} ${money(h.refund)} · ${t('赔付','Penalty')} ${money(h.penalty)}</span>
       <small>${t('期末托管','Escrow left')} ${money(h.escrow)} · ${t('保证金','Collateral')} ${money(h.collateral)}${h.released?' · '+t('解冻','Released')+' '+money(h.released):''}</small>
       ${h.reason?`<small class="danger">${escape(t(h.reason,h.reasonEn || h.reason))}</small>`:''}

@@ -168,7 +168,7 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ma
     }finally{busy=false;update();}
   }
   function reviewRemoval(payload){
-    const lines=payload.items.map(({kind,x,y,type,level})=>`<li>${x}, ${y} · ${kind==='removeRail'?t('铁路','Rail'):text(getState().settings.buildings[type].name)+' Lv.'+level}</li>`).join('');
+    const lines=payload.items.map(({kind,x,y,type,level})=>`<li>${x}, ${y} · ${kind==='removeRail'?t('铁路','Rail')+' Lv.'+payload.expectedRemoval.trackLevels[x+','+y]:text(getState().settings.buildings[type].name)+' Lv.'+level}</li>`).join('');
     openDialog(`<section data-no-i18n class="plan-review"><h2>${t('确认批量拆除','Confirm removal')} · ${escape(current().name)}</h2>
       ${removalText(payload.expectedRemoval)}<details><summary>${t('查看拆除清单','Inspect selected facilities')} (${payload.items.length})</summary><ul>${lines}</ul></details>
       <p class="danger">${t('立即拆除，确认后无法撤销。','This takes effect immediately and cannot be undone.')}</p>

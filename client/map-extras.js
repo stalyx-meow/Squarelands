@@ -1,3 +1,4 @@
+import { drawMissions, drawTraffic } from './network-map.js';
 import { EMISSIONS, adjacency, siteIndex } from '../shared/industry.js';
 // All coordinates used here are world tiles, including negative expansion bounds.
 const terrain = { plain:'#a1c963', hill:'#d3c964', plateau:'#ebb970', mountain:'#83928c', ocean:'#397cb1', river:'#58d0ea', lake:'#57bbcf' };
@@ -7,7 +8,7 @@ const ores = {
 };
 const layers = {
   normal:['原貌','Default'], minerals:['矿藏','Minerals'], territory:['领地','Territory'],
-  transport:['交通','Transit'], pollution:['污染','Emissions']
+  transport:['交通','Transit'], pollution:['污染','Emissions'], military:['军事','Corps']
 };
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
 // Owned cities show the last simulation step. Public views only expose
@@ -206,6 +207,7 @@ function drawLayer(g,state,view,layer,deposits,english) {
         g.fillText(b.type==='airport'?(english?'A':'航'):(english?'R':'铁'),x,y+1);
       }
     }
+    drawTraffic(g,state,view);
   } else if (layer==='pollution') {
     for (const c of state.cities) for (const b of c.buildings) {
       const score=mapEmissions(c,b,state.settings?.buildings);
@@ -271,7 +273,7 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
   const canvas=mini.querySelector('canvas');
   root.append(mini,menu);
   let layer='normal',night=false,timer,language,miniCache,tiles,deposits,view;
-  let frozenTime;
+  let frozenTime, preview, coop=false;
   const english=()=>document.documentElement.lang==='en';
   const text=(zh,en)=>english()?en:zh;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -294,11 +296,12 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
       normal:'',
       minerals:Object.values(ores).map(([color,zh,en])=>`<span><i style="background:${color}"></i>${text(zh,en)}</span>`).join(''),
       territory:text('领地以玩家颜色标记，城心显示领主名。','Player colors show ownership. City centers show owner names.'),
-      transport:text('金色为铁路和车站，蓝色为机场。','Gold marks rail and stations. Blue marks airports.'),
+      transport:text('金色铁路 · 蓝色机场 · 绿色菱形换乘枢纽。箭头表示货物流向。','Gold rail, blue airports and green transfer hubs. Arrows show freight flow.'),
+      military:text('点击绿色军团或红旗据点下令。金色为预览，青色为在执行的任务，蓝色为补给。','Select a corps or red outpost. Gold previews orders, teal shows missions, blue shows supplies.'),
       pollution:text('黄 → 橙 → 红表示排放增加。自有城市显示最近结算值，其他城市按布局估算。住宅靠近排放源会降低舒适度。','Yellow → orange → red. Measured in your cities, estimated elsewhere. Nearby emissions reduce residential comfort.')
     };
     menu.innerHTML=`<header><strong>${title}</strong><button type="button" data-toggle="close" aria-label="${text('关闭','Close')}">×</button></header>
-      ${Object.entries(layers).map(([key,name])=>`<button type="button" data-layer="${key}" aria-pressed="${key===layer}">${text(...name)}</button>`).join('')}
+      ${Object.entries(layers).filter(([key])=>key!=='military'||getState()?.military?.enabled).map(([key,name])=>`<button type="button" data-layer="${key}" aria-pressed="${key===layer}">${text(...name)}</button>`).join('')}
       ${legend[layer]?`<div class="map-key">${legend[layer]}</div>`:''}
       <footer><button type="button" data-toggle="mini" aria-pressed="${!mini.hidden}">${text('小地图','Minimap')}</button><button type="button" data-toggle="night" aria-pressed="${night}">${text('夜景','Night')}</button></footer>`;
     canvas.title=text('点击定位，也可用方向键移动。金色为己方城市，白色为其他城市。','Click to locate or use arrow keys. Gold marks your cities, white marks others.');
@@ -349,7 +352,11 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
     view=camera;
     const w=state.world;
     if (tiles!==w.tiles) {tiles=w.tiles;miniCache=deposits=null;}
-    if (language!==english()) labels();
+    if (coop!==state.military.enabled) {
+      coop=state.military.enabled;
+      if(!coop && layer==='military'){layer='normal';preview=null;}
+      labels();
+    } else if (language!==english()) labels();
     if (!mini.hidden) {
       if (!miniCache) {
         miniCache=makeTerrain(w);
@@ -368,6 +375,7 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
     if (layer!=='normal') {
       if (layer==='minerals' && !deposits) deposits=w.tiles.filter(t=>Object.hasOwn(ores,t.deposit));
       drawLayer(g,state,camera,layer,deposits,english());
+      if(layer==='military')drawMissions(g,state,camera,preview,english());
     }
     // Draw only player-visible, server-provided freight. The base renderer already
     // drives movement, so industrial activity needs one extra timer at most.
@@ -384,10 +392,17 @@ export function installMapExtras({getState,current,isActive,now,centerAt,schedul
   function reset() {
     clearTimeout(timer);
     tiles=miniCache=deposits=view=null;
-    frozenTime=undefined;
+    frozenTime=preview=undefined;
     layer='normal';night=false;mini.hidden=true;show(false);labels();
     canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
   }
   labels();
-  return {draw,reset};
+  return {draw,reset,
+    militaryActive:()=>layer==='military',
+    showMilitary(){
+      if (!getState()?.military?.enabled) return;
+      layer='military';show(false);labels();schedule();
+    },
+    drawMilitary(draft){preview=draft;schedule();}
+  };
 }

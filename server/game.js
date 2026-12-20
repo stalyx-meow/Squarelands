@@ -1,3 +1,5 @@
+import { initRail, railView, tickRail, validateRail, settleRail } from './rail.js';
+import { initMilitary, militaryWorkers, militaryCityLocked, tickMilitary, militaryView, militaryAction, settleMilitaryCargo } from './military.js';
 import { advanceClock, clockView, initClock, simulationTime } from './clock.js';
 import { capacityFor, occupied } from '../shared/storage.js';
 import { migrateStorage, roomFor, inboundStock, storageView, startPower, ensureRoom } from './storage.js';
@@ -36,6 +38,9 @@ export class Game {
     this.state.tradeCredit ??= {};
     this.state.marketVersion = 1;
     this.state.industryVersion = 1;
+    this.state.continentVersion = 1;
+    initRail(this.state);
+    initMilitary(this);
   }
   now() { return simulationTime(this); }
   get config(){return this.state.settings;}
@@ -79,10 +84,11 @@ export class Game {
   room(c,key) { return key==='money'?Infinity:roomFor(c,key,this.config,inboundStock(this.state,c)); }
   area(x,y,level) { const a=[]; for(let yy=y-level;yy<=y+level;yy++) for(let xx=x-level;xx<=x+level;xx++) if(this.inBounds(xx,yy)) a.push(`${xx},${yy}`); return a; }
   claim(c) { for(const key of this.area(c.x,c.y,c.level)) if(!this.state.claims[key]) this.state.claims[key]=c.id; }
-  workers(c) { return Math.floor(c.population*this.config.rules.laborRatio); }
-  demand(c) { return this.config.rules.civilWorkers*c.level + c.buildings.reduce((s,b)=>s+(b.readyAt?this.config.rules.constructionWorkers:this.definition(b).workers*b.level),0); }
-  constructionBusy(c) { return (c.buildings.filter(b=>b.readyAt).length+(c.upgradeAt?1:0))*this.config.rules.constructionWorkers; }
-  operatingDemand(c) { return this.config.rules.civilWorkers*c.level+c.buildings.filter(b=>!b.readyAt).reduce((n,b)=>n+this.definition(b).workers*b.level,0); }
+  workers(c) { return Math.max(0, Math.floor(c.population*this.config.rules.laborRatio) - militaryWorkers(this,c)); }
+  activeBuilding(b) { return !this.config.buildings[b.type].military || this.state.military.enabled; }
+  demand(c) { return this.config.rules.civilWorkers*c.level + c.buildings.filter(b=>this.activeBuilding(b)).reduce((s,b)=>s+(b.readyAt?this.config.rules.constructionWorkers:this.definition(b).workers*b.level),0); }
+  constructionBusy(c) { return (c.buildings.filter(b=>b.readyAt&&this.activeBuilding(b)).length+(c.upgradeAt?1:0))*this.config.rules.constructionWorkers; }
+  operatingDemand(c) { return this.config.rules.civilWorkers*c.level+c.buildings.filter(b=>!b.readyAt&&this.activeBuilding(b)).reduce((n,b)=>n+this.definition(b).workers*b.level,0); }
   operatingWorkers(c) { return Math.max(0,this.workers(c)-Math.max(c.transportReserve??4,c.transportWorkers||0)-Math.max(c.constructionReserve??4,this.constructionBusy(c))); }
   transportAvailable(c) { return Math.max(0,this.workers(c)-Math.max(c.constructionReserve??4,this.constructionBusy(c))-(c.transportWorkers||0)-Math.min(this.operatingDemand(c),this.operatingWorkers(c))); }
   available(c) { return this.operatingWorkers(c)-this.operatingDemand(c); }
@@ -115,6 +121,7 @@ export class Game {
   }
   build(user, {cityId,type,x,y}) {
     const c=this.city(user,cityId); this.ready(c); const def=Object.hasOwn(this.config.buildings,type)?this.config.buildings[type]:null; if(!def || typeof type!=='string') fail('未知建筑');
+    if(def.military && !this.state.military.enabled)fail('请先开启合作世界');
     const tech=REQUIRED_TECH[type];
     if(tech && !techIds(this,user.id).includes(tech))fail(`需先掌握${TECHS[tech].name[0]} / Requires ${TECHS[tech].name[1]}`);
     if(!Number.isInteger(x)||!Number.isInteger(y)||this.state.claims[`${x},${y}`]!==c.id) fail('建筑必须位于本城的势力范围');
@@ -128,7 +135,7 @@ export class Game {
   upgrade(user, {cityId,buildingId}) {
     const c=this.city(user,cityId); this.ready(c);
     if(buildingId) {
-      const b=c.buildings.find(b=>b.id===buildingId); if(!b) fail('建筑不存在'); if(b.readyAt) fail('建筑正在施工'); if(b.level>=this.config.rules.maxBuildingLevel) fail('已达到最高等级');
+      const b=c.buildings.find(b=>b.id===buildingId); if(!b) fail('建筑不存在'); if(!this.activeBuilding(b))fail('请先开启合作世界'); if(b.readyAt) fail('建筑正在施工'); if(b.level>=this.config.rules.maxBuildingLevel) fail('已达到最高等级');
       if(this.constructionAvailable(c)<this.config.rules.constructionWorkers) fail('升级所需空闲工人不足');
       this.pay(c,this.buildingCost(b.type,b.level+1),'construction'); b.readyAt=this.now()+this.config.buildings[b.type].time*(b.level+1)*1000; b.upgrading=true;
     } else {
@@ -147,9 +154,9 @@ export class Game {
     this.log(`${c.name}：拆除${this.config.buildings[b.type].name}，返还比例 ${round(rate*100)}%`,user.id);
   }
   route(from,to){return findRoute(this,from,to);}
-  transportQuote(from,to,resource,amount,budget=Infinity,workerBudget=Infinity,cargo=null,comparison=null,routeCache=null){
+  transportQuote(from,to,resource,amount,budget=Infinity,workerBudget=Infinity,cargo=null,comparison=null,routeCache=null,railPlan=null){
     if(from.owner!==to.owner&&(allianceOf(this.state,from.owner)?.external[to.owner]?.embargo||allianceOf(this.state,to.owner)?.external[from.owner]?.embargo))fail('联盟政策禁止与该玩家运输或贸易');
-    const diagnostics={rail:[],air:[]},options=fastRoutes(this,from,to,diagnostics);
+    const diagnostics={rail:[],air:[]},options=fastRoutes(this,from,to,diagnostics,amount,railPlan);
     // A cache belongs to one preview or settlement pass. Reevaluate workers,
     // fuel and fast routes for each load, even between the same two cities.
     const key = from.id + '>' + to.id;
@@ -164,9 +171,9 @@ export class Game {
     for(const r of options){
       const factors=routeFactors(from,r.mode,known);
       r.seconds*=factors.time;
-      const fast=r.mode!=='road',t=this.config.transport;r.unitsPerWorker=this.config.economy.unitsPerWorker*(fast?t[`${r.mode}LoadMultiplier`]:1);r.workers=Math.max(1,Math.ceil(amount/r.unitsPerWorker));
+      const fast=r.mode!=='road',t=this.config.transport;r.unitsPerWorker=this.config.economy.unitsPerWorker*(fast?t[`${r.mode}LoadMultiplier`]:1)*(r.loadFactor||1);r.workers=Math.max(1,Math.ceil(amount/r.unitsPerWorker));
       r.freight=Math.ceil(factors.fee*(r.distance*this.config.economy.freightDistance*r.feeMultiplier+amount*this.config.economy.freightAmount*(fast?t.fastCargoFeeMultiplier:1)+(fast?t[`${r.mode}BaseFee`]:0)));
-      r.fee=r.freight+Object.values(r.tolls).reduce((n,rate)=>n+(cargo?cargoToll(this,cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100)),0);
+      r.fee=r.freight+(r.serviceFee||0)+Object.values(r.tolls).reduce((n,rate)=>n+(cargo?cargoToll(this,cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100)),0);
     }
     options.sort((a,b)=>(a.mode==='road')-(b.mode==='road')||a.seconds-b.seconds||a.fee-b.fee||a.workers-b.workers);
     for(const r of options){
@@ -176,7 +183,8 @@ export class Game {
       if(r.fuel && from.stock.fuel < r.fuel + (cargo?.fuel || 0))reasons.push({zh:'扣除货物后机场燃油不足',en:'Insufficient airport fuel after reserving cargo'});
     }
     const selected=options.find(r=>!diagnostics[r.mode].length)||options[0];
-    if(comparison) Object.assign(comparison, {diagnostics, routes:options.map(({mode,seconds,distance,fee,workers,fuel=0,tolls})=>({
+    if(comparison) Object.assign(comparison, {diagnostics, routes:options.map(({mode,seconds,distance,fee,workers,fuel=0,tolls,freight,serviceFee=0,hubs=[]})=>({
+      freight,serviceFee,hubs,
       mode,seconds:Math.max(1,Math.ceil(seconds)),distance:round(distance),fee,workers,fuel,
       tariffs:Object.values(tolls).reduce((sum,rate)=>sum+cargoToll(this,cargo,rate),0),
       selected:mode===selected.mode&&!diagnostics[mode].length
@@ -189,15 +197,19 @@ export class Game {
     if(from.id===to.id)fail('请选择另一座城市');this.ready(from);this.ready(to);
     const load=preflightQuote?.cargo||{[resource]:amount};
     if(Object.hasOwn(load,'power'))fail('电力不能货运，请在本城发电或使用储能电站');
-    ensureRoom(this,to,load);
+    if (!preflightQuote?.military) ensureRoom(this,to,load);
     const quote=preflightQuote||this.transportQuote(from,to,resource,amount,payer.stock.money,this.transportAvailable(payer)),workers=quote.workers;
     if(this.transportAvailable(payer)<workers)fail(`运输需要 ${workers} 名可用运输工人`);
     // Preflight fuel and the fee before any mutation (also used by scheduled dispatch).
     if(quote.fuel&&(from.stock.fuel<quote.fuel||to.stock.fuel<quote.fuel))fail('机场燃油不足');
+    validateRail(this,quote);
     this.pay(payer,{money:quote.fee},'freight');if(quote.fuel){this.pay(from,{fuel:quote.fuel},'freight');this.pay(to,{fuel:quote.fuel},'freight');}
     for(const [cityId,rate] of Object.entries(quote.tolls)){const c=this.state.cities.find(c=>c.id===cityId);if(c)this.credit(c,'money',quote.cargo?cargoToll(this,quote.cargo,rate):Math.ceil(amount*(this.config.prices[resource]??1)*rate/100),'toll');}
+    settleRail(this,quote);
     payer.transportWorkers=(payer.transportWorkers||0)+workers;
-    const shipment={id:id(),from:from.id,to:to.id,owner:payer.owner,payer:payer.id,resource,amount,workers,fee:quote.fee,freight:quote.freight,mode:quote.mode,fallbackReasons:quote.fallbackReasons,path:quote.path,departAt:now,arriveAt:now+Math.max(1,Math.ceil(quote.seconds))*1000,status:'transit'};this.state.shipments.push(shipment);return shipment;
+    const shipment={id:id(),from:from.id,to:to.id,owner:payer.owner,payer:payer.id,resource,amount,workers,fee:quote.fee,freight:quote.freight,
+      serviceFee:quote.serviceFee||0,hubs:quote.hubs||[],tariffs:round(quote.fee-quote.freight-(quote.serviceFee||0)),
+      mode:quote.mode,fallbackReasons:quote.fallbackReasons,path:quote.path,departAt:now,arriveAt:now+Math.max(1,Math.ceil(quote.seconds))*1000,status:'transit'};this.state.shipments.push(shipment);return shipment;
   }
   amount(n) { if(!Number.isFinite(n)||n<1||n>this.config.trade.maxAmount||!Number.isInteger(n)) fail('数量须为服务器范围内的正整数'); }
   action(user,action,p={}) {
@@ -224,6 +236,7 @@ export class Game {
     }
   }
   coreAction(user, action, p = {}) {
+    if(typeof action==='string' && action.startsWith('military'))return militaryAction(this,user,action,p);
     if(action==='quoteMarket')return quoteMarket(this,user,p);
     if(action==='priceHistory')return priceHistory(this,p);
     if(action==='quoteCargo')return quoteCargo(this,user,p);
@@ -272,7 +285,7 @@ export class Game {
       const known=techIds(this,c.owner),index=siteIndex(c),operations=new Map();
       const grid=startPower(this,c,dt,known.includes('nuclear')?1.25:1);
       let school=0,lab=0;
-      const active=c.buildings.filter(b=>!b.readyAt).map(building=>({building,def:this.definition(building)}));
+      const active=c.buildings.filter(b=>!b.readyAt&&this.activeBuilding(b)).map(building=>({building,def:this.definition(building)}));
       active.sort((a,b)=>Number(!!b.def.output.power)-Number(!!a.def.output.power));
       let comfort=this.config.economy.baseComfort,education=0,housing=this.config.economy.housing;
       for(const {building:b,def:base} of active){
@@ -332,10 +345,12 @@ export class Game {
     // which factories get an extra tick of a newly discovered technology.
     for(const {city,school,lab,funded} of campuses)tickResearch(this,city,elapsed,school,lab,funded?1.3:1);
     for(const sh of s.shipments)if(sh.status==='transit'&&now>=sh.arriveAt){
-      settleCargo(this,sh);
+      if (!settleMilitaryCargo(this,sh)) settleCargo(this,sh);
       recordDelivery(this,s.cities.find(c=>c.id===sh.to));
     }
     settleContracts(this,now);
+    tickMilitary(this,now);
+    tickRail(this,now);
     tickFeatures(this,now,dt);
     tickBots(this,now);
     closePeriods(this,elapsed);
@@ -346,9 +361,9 @@ export class Game {
     this.state.offers=this.state.offers.filter((o,i,a)=>o.status==='open'||i>=a.length-this.config.trade.history);
   }
   view(user,worldToken) {
-    return { version:VERSION,research:researchView(this,user),bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:shopView(this),
+    return { version:VERSION,railway:railView(this,user),military:militaryView(this,user),research:researchView(this,user),bots:botView(this,user),resettlement:this.state.resettlements?.[user.id],economy:economyView(this,user),settings:this.config,players:[],pendingActions:this.state.pendingActions.filter(p=>p.user.id===user.id),messages:this.state.messages.filter(m=>m.allianceId?allianceOf(this.state,user.id)?.id===m.allianceId:!m.to||m.to===user.id||m.from===user.id).slice(-100),alliances:this.state.alliances.map(a=>({...a,applications:[a.founder,...a.admins].includes(user.id)?(a.applications||[]):(a.applications||[]).filter(id=>id===user.id),invitations:[a.founder,...a.admins].includes(user.id)?(a.invitations||[]):(a.invitations||[]).filter(id=>id===user.id)})),profiles:this.state.profiles,rails:this.state.rails,world:worldToken===`${this.state.world.seed}:${this.state.world.revision}`?{...this.state.world,tiles:undefined}:this.state.world,claims:this.state.claims,...clockView(this,user),shop:shopView(this),
       trades:(this.state.trades||[]).filter(t=>t.sellerOwner===user.id||t.buyerOwner===user.id),tradeCredit:this.state.tradeCredit,
-      cities:this.state.cities.map(c=>c.owner===user.id||user.role==='root'?{...c,territoryCapacity:territoryCapacity(c),territoryUsed:Object.values(this.state.claims).filter(v=>v===c.id).length,capacity:this.capacity(c),...storageView(this,c),workers:this.workers(c),workerDemand:this.demand(c),operatingDemand:this.operatingDemand(c),constructionBusy:this.constructionBusy(c),constructionAvailable:this.constructionAvailable(c),availableWorkers:Math.max(0,this.available(c)),transportAvailable:this.transportAvailable(c),supplyLimits:Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(this,c,k)])),saleLimits:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,saleLimit(this,c,k)]))}:{id:c.id,owner:c.owner,ownerName:c.ownerName,name:c.name,x:c.x,y:c.y,level:c.level,specialization:c.specialization,population:c.population,policy:c.policy,salePrice:c.salePrice,readyAt:c.readyAt,buildings:c.buildings.map(({id,type,x,y,level,readyAt})=>({id,type,x,y,level,readyAt}))}),
+      cities:this.state.cities.map(c=>c.owner===user.id||user.role==='root'?{...c,militaryWorkers:militaryWorkers(this,c),militaryLocked:militaryCityLocked(this,c),territoryCapacity:territoryCapacity(c),territoryUsed:Object.values(this.state.claims).filter(v=>v===c.id).length,capacity:this.capacity(c),...storageView(this,c),workers:this.workers(c),workerDemand:this.demand(c),operatingDemand:this.operatingDemand(c),constructionBusy:this.constructionBusy(c),constructionAvailable:this.constructionAvailable(c),availableWorkers:Math.max(0,this.available(c)),transportAvailable:this.transportAvailable(c),supplyLimits:Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(this,c,k)])),saleLimits:Object.fromEntries(Object.keys(this.config.prices).map(k=>[k,saleLimit(this,c,k)]))}:{id:c.id,owner:c.owner,ownerName:c.ownerName,name:c.name,x:c.x,y:c.y,level:c.level,specialization:c.specialization,population:c.population,policy:c.policy,salePrice:c.salePrice,readyAt:c.readyAt,buildings:c.buildings.map(({id,type,x,y,level,readyAt})=>({id,type,x,y,level,readyAt}))}),
       offers:this.state.offers.filter(o=>o.status==='open'),contracts:contractView(this,user),
       shipments:this.state.shipments.filter(sh=>sh.owner===user.id||this.state.cities.some(c=>(c.id===sh.to||c.id===sh.from)&&c.owner===user.id)),events:this.state.events.filter(e=>!e.owner||e.owner===user.id||user.role==='root').slice(0,40) };
   }

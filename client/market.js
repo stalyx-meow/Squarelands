@@ -9,7 +9,7 @@ const groups = [
   ['民生', 'Essentials', ['food','goods','vegetables','meat','meatProducts','clothing','water','power']],
   ['建材', 'Materials', ['wood','stone','iron','copper','gold','silver','rare','fuel']],
   ['原料', 'Raw goods', ['ironOre','copperOre','goldOre','silverOre','rareOre','coal','oil']],
-  ['工业品', 'Industry', ['steel','machinery','chips']]
+  ['工业品', 'Industry', ['steel','machinery','chips','equipment']]
 ];
 const tabs = [
   ['shop','商城','Shop'], ['spot','现货','Spot'], ['bid','求购','Bids'],
@@ -214,13 +214,13 @@ export function installMarket(ui) {
     if (!fills.length) return empty(t('暂无符合条件的成交记录。','No matching trades.'));
     return fills.map(row=>{
       const from = cityBy(row.seller), to = cityBy(row.buyer), bid = row.kind==='bid';
-      const total = row.goods + (bid?-1:1)*(row.freight+row.tariff);
+      const total = row.goods + (bid?-1:1)*(row.freight+(row.serviceFee||0)+row.tariff);
       const date = new Date(row.at).toLocaleString(t('zh-CN','en'),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
       return `<article class="trade-fill">
         <div>${item(row.resource)}<small>${bid?t('求购','Bid'):t('现货','Spot')} × ${number(row.amount)}</small></div>
         <div><b>${escape(from?.name??row.sellerName??'—')} → ${escape(to?.name??row.buyerName??'—')}</b><small>${date}</small></div>
         <div>${t('货款','Goods')} ${money(row.goods)}
-          <small>${t('运费','Freight')} ${money(row.freight)} · ${t('关税','Tariff')} ${money(row.tariff)}</small></div>
+          <small>${t('运费','Freight')} ${money(row.freight)} · ${t('服务费','Service')} ${money(row.serviceFee||0)} · ${t('关税','Tariff')} ${money(row.tariff)}</small></div>
         <div>${bid?t('供货方净得','Seller net'):t('买方支出','Buyer paid')} <b>${money(total)}</b></div>
       </article>`;
     }).join('');
@@ -471,6 +471,12 @@ export function resourceIcon(key) {
       + layer(cream,'M7 1H9V2H7ZM3 2H5V3H3ZM1 7H3V8H1ZM4 6H5V5H6V4H10V5H6V6H5V8H4Z')
       + layer(ink,'M5 6H6V5H10V6H11V10H10V11H6V10H5Z')
       + layer('#92aaba','M6 7H7V6H9V7H10V9H9V10H7V9H6Z');
+  } else if (key==='equipment') {
+    art = layer(ink,'M1 2H5V1H11V2H15V10H13V12H11V14H9V15H7V14H5V12H3V10H1Z')
+      + layer('#f5ae38','M2 3H6V2H10V3H14V9H12V11H10V13H6V11H4V9H2Z')
+      + layer('#277779','M3 4H6V3H10V4H13V9H11V10H10V11H9V12H7V11H6V10H5V9H3Z')
+      + layer('#38ae9b','M3 4H6V3H8V11H6V10H5V9H3Z')
+      + layer(cream,'M7 4H9V6H11V8H9V10H7V8H5V6H7Z');
   } else if (key==='chips') {
     art = layer(ink,'M2 2H14V14H2Z')
       + [4,7,10].map(p => layer('#c77b22',`M${p} 0h2v16h-2ZM0 ${p}h16v2H0Z`)).join('')

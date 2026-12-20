@@ -1,4 +1,6 @@
 import { checkLicenses } from './license-smoke.mjs';
+import { checkRail } from './rail-smoke.mjs';
+import { checkMilitary } from './military-smoke.mjs';
 import { checkIndustry } from './industry-smoke.mjs';
 import { checkMarket } from './market-smoke.mjs';
 import assert from 'node:assert/strict';
@@ -248,6 +250,8 @@ try {
   await checkMarket(browser,url);
   await checkIndustry(browser,url,'temporary-web-test-password');
   await checkLicenses(browser,url,'temporary-web-test-password');
+  await checkRail(browser,url,'temporary-web-test-password');
+  await checkMilitary(browser,url,'temporary-web-test-password');
   console.log('网页冒烟测试通过（桌面和手机尺寸）');
 } finally {
   await browser?.close();

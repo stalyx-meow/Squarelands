@@ -58,6 +58,9 @@ if (saved && previousWorld.storageVersion && !previousWorld.marketVersion) {
 if (saved && previousWorld.marketVersion && !previousWorld.industryVersion) {
   db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v230-${Date.now()}.sqlite`));
 }
+if (saved && previousWorld.industryVersion && !previousWorld.continentVersion) {
+  db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v240-${Date.now()}.sqlite`));
+}
 const game=new Game(previousWorld??createState());
 restartClock(game.state);
 const save=()=>db.prepare('INSERT INTO saves (id,state) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state').run(JSON.stringify(game.state));
@@ -113,7 +116,7 @@ async function dispatch(req,res){
       limiter(`account:${user.id}`,180);
       if(url.pathname==='/api/logout'){db.prepare('DELETE FROM sessions WHERE token=?').run(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(200,{ok:true});}
       const p=await body(req);
-      if(url.pathname==='/api/action'&&['quoteCargo','quoteMarket','priceHistory'].includes(p.action))return json(200,{ok:true,result:game.coreAction(user,p.action,p)});
+      if(url.pathname==='/api/action'&&['quoteCargo','quoteMarket','priceHistory','militaryPreview'].includes(p.action))return json(200,{ok:true,result:game.coreAction(user,p.action,p)});
       const snapshot=structuredClone(game.state);
       if(p.action==='message'&&p.toUser){p.recipient=db.prepare('SELECT id,username FROM users WHERE id=? AND banned=0').get(p.toUser);if(!p.recipient)throw new Error('目标玩家不存在');}else delete p.recipient;
       if(['alliancePolicy','allianceInvite'].includes(p.action)&&p.playerId)p.validPlayer=!!db.prepare('SELECT id FROM users WHERE id=? AND banned=0').get(p.playerId);
