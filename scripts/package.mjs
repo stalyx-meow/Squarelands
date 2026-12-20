@@ -1,42 +1,57 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-const require = createRequire(import.meta.url);
-process.chdir(fileURLToPath(new URL('..', import.meta.url)));
-// Electron downloads do not automatically inherit macOS's system proxy.
-// Honor an explicit build proxy, or use the configured macOS HTTPS proxy without changing OS settings.
-let proxy = process.env.SQUARELANDS_BUILD_PROXY;
-if (!proxy && process.platform === 'darwin' && !process.env.HTTPS_PROXY && !process.env.https_proxy) {
-  const output = spawnSync('scutil', ['--proxy'], { encoding: 'utf8' }).stdout || '';
-  const host = output.match(/HTTPSProxy\s*:\s*(\S+)/)?.[1], port = output.match(/HTTPSPort\s*:\s*(\d+)/)?.[1];
-  if (/HTTPSEnable\s*:\s*1/.test(output) && host && port) proxy = `http://${host}:${port}`;
-}
-if (proxy) {
-  const parsed = new URL(proxy); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('构建代理须为 HTTP / HTTPS 代理');
-  process.env.HTTP_PROXY = proxy; process.env.HTTPS_PROXY = proxy;
-  process.env.NO_PROXY ||= 'localhost,127.0.0.1,::1';
-  console.log(`使用下载代理 ${parsed.hostname}:${parsed.port || (parsed.protocol === 'https:' ? 443 : 80)}`);
-}
-if (process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY) process.env.ELECTRON_GET_USE_PROXY = '1';
-const role = process.argv[2] || 'all', target = process.argv[3] || process.platform;
-const requestedArch = process.argv[4];
-const platforms = { mac: 'mac', darwin: 'mac', win: 'win', win32: 'win', windows: 'win', linux: 'linux' };
-if (!['client', 'server', 'all'].includes(role) || target !== 'all' && !platforms[target]) throw new Error('用法：node scripts/package.mjs [client|server|all] [mac|win|linux|all] [x64|arm64]');
-if (requestedArch && !['x64', 'arm64'].includes(requestedArch)) throw new Error('架构必须为 x64 或 arm64');
-await import('./icons.mjs');
-const builder = path.join(path.dirname(require.resolve('electron-builder/package.json')), 'out/cli/cli.js');
-async function run(args, env) {
-  await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [builder, ...args], { stdio: 'inherit', env });
-    child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error(`打包失败：退出码 ${code}`)));
-  });
-}
-for (const platform of target === 'all' ? ['mac', 'win', 'linux'] : [platforms[target]]) {
-  if (platform === 'mac' && process.platform !== 'darwin') throw new Error('macOS 应用需在 macOS 主机上构建；请使用仓库的 Release 工作流。');
-  const architectures = requestedArch ? [requestedArch] : platform === 'mac' ? ['arm64', 'x64'] : ['x64'];
-  for (const appRole of role === 'all' ? ['client', 'server'] : [role]) {
-    for (const arch of architectures) await run(['--config', 'build/electron-builder.cjs', `--${platform}`, `--${arch}`, '--publish', 'never'], { ...process.env, SQUARELANDS_BUILD_ROLE: appRole, CSC_IDENTITY_AUTO_DISCOVERY: 'false' });
+import { zipSync } from 'fflate';
+import { VERSION } from '../shared/release.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+export const archiveName = 'Squarelands-Web.zip';
+export const output = join(root, 'dist', 'web');
+export const checksum = bytes => `${createHash('sha256').update(bytes).digest('hex')}  ${archiveName}\n`;
+
+// Ship just the game and its entry points. Do not follow links or include local saves and settings.
+export function webFiles(directory = root) {
+  const files = {};
+  function read(path) {
+    const file = join(directory, path);
+    if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file: ${path}`);
+    return readFileSync(file);
   }
+  for (const folder of ['client', 'server', 'shared']) {
+    const source = join(directory, folder);
+    if (!lstatSync(source).isDirectory()) throw new Error(`Expected a directory: ${folder}`);
+    for (const name of readdirSync(source).sort()) {
+      if (!/^[a-zA-Z0-9_-]+\.(js|css|svg|png|html)$/.test(name)) continue;
+      const path = `${folder}/${name}`;
+      files[path] = read(path);
+    }
+  }
+  for (const file of ['start.command', 'start.sh', 'start.bat', 'LICENSE']) files[file] = read(file);
+  if (!lstatSync(join(directory, 'docs')).isDirectory()) throw new Error('Expected a directory: docs');
+  files['QUICKSTART.txt'] = read('docs/QUICKSTART.txt');
+  const { name, version, type, engines, scripts, license } = JSON.parse(read('package.json'));
+  if (version !== VERSION) throw new Error('package.json and shared/release.js versions differ');
+  const metadata = { name, version, private: true, type, engines, license, scripts: { start: scripts.start, server: scripts.server } };
+  files['package.json'] = Buffer.from(JSON.stringify(metadata, null, 2) + '\n');
+  return files;
 }
-await import('./checksums.mjs');
+
+export function createArchive(files) {
+  const entries = {};
+  for (const [path, bytes] of Object.entries(files)) {
+    const executable = path === 'start.command' || path === 'start.sh';
+    const attrs = (executable ? 0o100755 : 0o100644) << 16;
+    entries[path] = [bytes, { os: 3, attrs, level: path.endsWith('.png') ? 0 : 6 }];
+  }
+  // A fixed local date gives identical downloads for the same input files.
+  return zipSync(entries, { mtime: new Date(2000, 0, 1) });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const bytes = createArchive(webFiles());
+  mkdirSync(output, { recursive: true });
+  writeFileSync(join(output, archiveName), bytes);
+  writeFileSync(join(output, 'SHA256SUMS.txt'), checksum(bytes));
+  console.log(`${archiveName} · ${VERSION} · ${(bytes.length / 1024 / 1024).toFixed(2)} MiB`);
+}

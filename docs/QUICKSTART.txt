@@ -1,35 +1,49 @@
 方域 · Squarelands
 =======================================
 
-【服主 / HOST】
-1. 解压 Server 包并运行 Squarelands Server（Linux: squarelands-server）。
-   Extract the Server package and run Squarelands Server.
-2. 保存控制台首次显示的 root 密码，将局域网连接地址分享给玩家。
-   Save the initial root password and share the LAN address with players.
-3. 本机默认网址为 http://127.0.0.1:3210。停服后可备份存档或修改监听配置。
-   Open http://127.0.0.1:3210 on the host. Stop the world before backups or configuration changes.
-
-【玩家 / PLAYER】
-1. 在浏览器打开服主分享的网址，注册或登录。也可用 Squarelands Client 打开同一网页。
-   Open the host's URL in your browser and register or sign in. The optional Squarelands Client opens the same page.
+【加入游戏 / JOIN A WORLD】
+1. 用浏览器打开服主分享的网址，注册或登录即可，无需安装软件。
+   Open your host's URL in a browser and register or sign in. No installation required.
 2. 点选无主平原、丘陵或高原，免费建立首城。升级后需手动解锁相邻地块。
    Select unclaimed plains, hills or a plateau for your free first city. Claim adjacent tiles after upgrading.
 3. 从顶部切换城池、查看资源。使用底部导航管理城市或参与贸易。
    Switch cities and check resources at the top. Manage cities and trade from the bottom bar.
 4. 右上角的书本按钮打开玩法手册。账号菜单可切换语言，查看更新内容。
    Open the handbook with the book button. Use the account menu to change language or read release notes.
-5. root 可在账号菜单的“世界管理”中修改密码、调整世界参数。
-   Root can change the password and world settings from the account menu under Admin.
 
-【平台 / PLATFORM】
-Windows: 保留整个解压目录 / Keep the complete extracted folder.
-macOS: 将 .app 拖入应用程序；arm64=Apple 芯片，x64=Intel。
-       Drag .app to Applications; arm64=Apple Silicon, x64=Intel.
-Linux: tar -xzf package.tar.gz，需图形桌面 / Desktop environment required.
+【单人游玩或开服 / PLAY SOLO OR HOST】
+安装 Node.js 24+（https://nodejs.org/），完整解压 ZIP，无需运行 npm ci。
+Install Node.js 24+ (https://nodejs.org/) and extract the entire ZIP. Skip npm ci.
 
-应用内置运行时，无需另装 Node.js、npm 或数据库。
-Runtimes are bundled; Node.js, npm and database installation are not required.
-应用包未签名。公网连接需自行配置防火墙、域名或反代。
-Packages are unsigned. Configure firewall/domain/proxy for internet access.
-升级前安全停服并完整备份；不要同时运行两个服务端打开同一存档。
-Stop and back up before upgrading. Never share a save between running servers.
+Windows    双击 / Double-click start.bat
+macOS      双击 / Double-click start.command
+Linux      在解压目录运行 / Run in the extracted folder: sh start.sh
+
+脚本会用默认浏览器打开 http://127.0.0.1:3210。首次启动请保存终端显示的 root
+密码，登录后在账号菜单的「世界管理」中修改。保持终端运行，按 Ctrl+C 停服。
+The script opens http://127.0.0.1:3210 in your default browser. Save the initial
+root password from the terminal and change it under Admin in the account menu.
+Keep the terminal open. Press Ctrl+C there to stop the server.
+
+【命令行与局域网 / COMMAND LINE AND LAN】
+仅本机访问，不自动打开浏览器 / Local access without opening a browser
+  node server/index.js
+
+局域网开服时，先停服，再从解压目录运行下列命令。将网址中的 127.0.0.1 换成
+服主的局域网 IP 后分享给玩家。网页只需 3210 端口。
+For LAN play, stop the server and run the command below in the extracted folder.
+Share the URL with your LAN IP in place of 127.0.0.1. Browsers only need port 3210.
+
+macOS / Linux
+  HOST=0.0.0.0 TCP_HOST=127.0.0.1 node server/index.js
+Windows PowerShell
+  $env:HOST="0.0.0.0"
+  $env:TCP_HOST="127.0.0.1"
+  node server/index.js
+
+【升级与存档 / UPGRADES AND SAVES】
+升级前停服并备份整个存档目录。旧图形服务端可从控制台打开存档目录。将目录内容
+复制到新版 data/，或设置 DATA_DIR 指向含 game.sqlite 的目录。一次只运行一个实例。
+Stop the server and back up the entire save folder. In the old graphical server,
+open the save folder from the console. Copy its contents into the new data/ folder
+or set DATA_DIR to the folder containing game.sqlite. Run one server per database.

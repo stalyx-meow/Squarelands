@@ -14,18 +14,14 @@
 
 ## 下载完整包
 
-**自己玩或开服只需下载 Server。** 包内已有游戏网页、服务端控制台和运行环境，无需另装 Node.js。解压后运行 Squarelands Server，启动世界，点击「打开游戏 / 管理页面」。其他玩家用浏览器打开你分享的网址即可。
+**加入朋友的世界只需要浏览器。** 打开服主分享的网址，注册或登录即可。自己玩或开服请按以下步骤操作。
 
-| 系统 | 开服和单人游玩 | 桌面窗口（可选） |
-| --- | --- | --- |
-| Windows x64 | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-win-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-win-x64.zip) |
-| macOS（Apple 芯片） | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-arm64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-arm64.zip) |
-| macOS（Intel） | [Server ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-mac-x64.zip) | [Client ZIP](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-mac-x64.zip) |
-| Linux x64（需图形桌面） | [Server tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Server-linux-x64.tar.gz) | [Client tar.gz](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Client-linux-x64.tar.gz) |
+1. 安装 [Node.js 24 或更高版本](https://nodejs.org/)，下载并解压 [Squarelands-Web.zip](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/Squarelands-Web.zip)。三个系统共用同一份文件，无需运行 `npm ci`。
+2. Windows 双击 `start.bat`，macOS 双击 `start.command`，Linux 在解压目录里运行 `sh start.sh`。
+3. 脚本会用默认浏览器打开 [本机游戏页面](http://127.0.0.1:3210)。首次开服请保存终端显示的 `root` 初始密码，登录后到「世界管理」修改。
+4. 游玩期间保持终端运行。关闭网页后世界仍在运行，回到终端按 `Ctrl+C` 停服。
 
-每次推送到 `main`，全部检查和构建成功后，上面的链接就会指向新的[预发布版](https://github.com/stalyx-meow/Squarelands/releases/tag/continuous)。可下载 [SHA-256 校验清单](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/SHA256SUMS.txt)核对文件。`v*` 标签对应的[正式版](https://github.com/stalyx-meow/Squarelands/releases)单独保留。
-
-**升级前请停服并备份世界。** 已安装的轻量更新会优先于完整包内的代码。要使用新包内置代码，请在停服时点击「回退代码」直至按钮变灰，再启动世界。
+`main` 的检查和发布流程成功后，以上链接指向最新的 [continuous 预发布版](https://github.com/stalyx-meow/Squarelands/releases/tag/continuous)，可用 [SHA256SUMS.txt](https://github.com/stalyx-meow/Squarelands/releases/download/continuous/SHA256SUMS.txt) 校验。也可选择[正式版](https://github.com/stalyx-meow/Squarelands/releases)。**升级前请先停服并[备份存档](#存档与兼容)。**
 
 ![方域网页版世界地图](docs/preview.png)
 
@@ -39,15 +35,9 @@
 - 拖动地图探索，用滚轮或双指缩放。点选地块可查看地形、矿藏、归属和可用操作。
 - 从顶部切换城池、查看资源，从底部导航进入仓储、贸易、运输、联盟和消息等功能。
 
-## 从源码开服
+## 命令行开服与联机
 
-安装 **Node.js 24+**，在项目根目录运行以下命令。网页和服务端都使用项目自带的代码，无需安装桌面依赖。
-
-```sh
-npm start
-```
-
-打开 [http://127.0.0.1:3210](http://127.0.0.1:3210)。首次启动时终端会显示管理账号 `root` 的初始密码，请保存并及时修改。日常游玩可以注册普通账号。
+在解压目录或源码根目录运行 `node server/index.js` 或 `npm start`，服务端会在当前终端运行，不会自动打开浏览器。默认仅本机可访问 [http://127.0.0.1:3210](http://127.0.0.1:3210)。
 
 局域网联机时，让网页监听所有网卡。下面的示例把兼容 TCP 接口限制在本机。
 
@@ -70,18 +60,17 @@ Windows PowerShell 可先执行 `$env:HOST="0.0.0.0"` 和 `$env:TCP_HOST="127.0.
 
 完整规则及公式见 [GAMEPLAY.md](GAMEPLAY.md)。
 
-## 开发与可选桌面应用
+## 开发与打包
 
-- `npm run check` 检查 JavaScript 语法，`npm test` 测试游戏规则、HTTP / TCP 通信与持久化。
-- 如需 Electron 桌面应用，先运行 `npm ci` 安装开发依赖。用 `npm run server:app` 启动图形服务端控制台，或用 `npm run desktop` 打开加载同一网页的桌面窗口。
-- `npm run pack:client` 和 `npm run pack:server` 分别打包桌面窗口和图形服务端。构建细节见 [开发文档](DEVELOPMENT.md)。
-- `npm run pack:update` 生成包含网页、共享规则和服务端代码的跨平台更新包。图形服务端停服、备份后可安装可信的 `.squarelands-update.gz`，重新启动后玩家刷新网页即可。
+在源码根目录运行 `npm ci` 安装开发依赖。用 `npm run check` 检查语法，`npm test` 测试游戏规则、HTTP / TCP 通信与持久化。`npm run pack` 生成网页版 ZIP，`npm run check:pack` 验证发行包。详见[开发文档](DEVELOPMENT.md)。
 
 ## 存档与兼容
 
-世界和账号保存在服务端数据目录的 `game.sqlite` 中。命令行默认使用项目的 `data/`，图形服务端使用独立的世界目录，可在控制台打开。使用原存档时请确认路径正确，避免两个服务进程同时访问同一份数据库。
+世界和账号默认保存在 `data/game.sqlite`。升级时先停服，完整备份存档目录，再将其内容复制到新版本的 `data/`，或设置 `DATA_DIR` 指向存档目录。启动前请确认 `game.sqlite` 直接位于该目录下，避免两个服务进程同时操作同一数据库。
 
-当前版本沿用存档 schema 2。首次加载 2.2 世界时，服务端自动生成 `backup-before-v230-*.sqlite`。旧建筑可继续运行，新增工业品库存从零开始。备份前请安全停服并复制整个世界目录，保留已有的 `backup-before-v130-*.sqlite`。若需降级，请配套恢复升级前的数据库。停服期间世界冻结，重启后不补发离线生产收益。
+从旧图形服务端迁移时，先在控制台停服并打开存档目录，再按上述步骤操作。历史发行版仍可下载，今后只发布网页版，不再打包或上传桌面应用和专用更新包。
+
+当前版本沿用存档 schema 2。首次加载 2.2 世界时，服务端自动生成 `backup-before-v230-*.sqlite`。旧建筑可继续运行，新增工业品库存从零开始。请保留已有的 `backup-before-v130-*.sqlite`。若需降级，请配套恢复升级前的数据库。停服期间世界冻结，重启后不补发离线生产收益。
 
 ## 许可证
 

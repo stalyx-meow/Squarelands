@@ -59,8 +59,7 @@ canvas {image-rendering:pixelated;display:block}
   border:4px solid #212e42;border-radius:15px;background:#fff4d9;
   box-shadow:inset 0 0 0 4px #fffbe8,inset 0 0 0 6px #e1bc80,0 5px #ad7444,0 9px #212e42,0 17px 0 #13213438,0 20px 50px #17253840;
 }
-.crest {position:absolute;left:50%;transform:translateX(-50%);top:-52px;filter:drop-shadow(0 3px 0 #7b48253d)}
-.crest canvas {width:96px;height:96px}
+.crest {position:absolute;left:50%;transform:translateX(-50%);top:-52px;image-rendering:pixelated;filter:drop-shadow(0 3px 0 #7b48253d)}
 #auth-title {display:flex;justify-content:center;align-items:center;gap:14px;margin:0 0 21px;font-size:28px;font-weight:850;letter-spacing:.04em}
 #auth-title::before,#auth-title::after {content:'';width:9px;height:9px;transform:rotate(45deg);background:#dda340;border:2px solid #945825;box-shadow:inset 2px 2px #ffdc6e}
 #auth-form label {display:block;margin:16px 0 6px;font-weight:700;font-size:15px}

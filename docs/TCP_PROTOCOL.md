@@ -1,6 +1,6 @@
 # Squarelands 兼容 TCP 接口 / TCP protocol v1
 
-浏览器和 Electron 桌面窗口都使用 HTTP 或 HTTPS，默认网页地址为 `http://127.0.0.1:3210`。本文供需要兼容 TCP 协议的客户端开发者参考。网页玩家无需访问 TCP 接口。
+浏览器使用 HTTP 或 HTTPS，默认网页地址为 `http://127.0.0.1:3210`。本文供需要兼容 TCP 协议的客户端开发者参考。网页玩家无需访问 TCP 接口。
 
 ## 启动 / Configuration
 
@@ -8,7 +8,7 @@
 HOST=127.0.0.1 PORT=3210 TCP_HOST=127.0.0.1 TCP_PORT=3211 npm start
 ```
 
-`TCP_HOST` 默认跟随 `HOST`，`TCP_PORT` 默认取网页端口加一。图形服务端可单独设置 TCP 端口。`PORT=0` 且不指定 `TCP_PORT` 时，两者分别使用临时端口。需要远程接入此接口时，单独配置监听地址、防火墙和四层 TCP 转发。网页的 HTTP 反向代理不转发此协议。
+`TCP_HOST` 默认跟随 `HOST`，`TCP_PORT` 默认取网页端口加一。`PORT=0` 且不指定 `TCP_PORT` 时，两者分别使用临时端口。需要远程接入此接口时，单独配置监听地址、防火墙和四层 TCP 转发。网页的 HTTP 反向代理不转发此协议。
 
 公网可使用 TLS：
 

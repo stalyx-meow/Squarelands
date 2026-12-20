@@ -1,4 +1,4 @@
-name: Check, package and release
+name: Check and release web game
 
 on:
   pull_request:
@@ -6,19 +6,14 @@ on:
     branches: ['**']
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      role:
-        description: Packages to build as workflow artifacts (no release)
-        type: choice
-        default: all
-        options: [all, server, client, update]
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: Game tests and browser smoke test
+    name: Test game and build universal web ZIP
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,73 +24,28 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-      - run: npm run test:web
-      - run: npm run pack:update
+      - run: npm run pack
+      - run: npm run check:pack
+      - name: Test browser gameplay from the extracted ZIP
+        run: |
+          unzip -q dist/web/Squarelands-Web.zip -d "$RUNNER_TEMP/squarelands"
+          test -x "$RUNNER_TEMP/squarelands/start.command"
+          test -x "$RUNNER_TEMP/squarelands/start.sh"
+          SQUARELANDS_WEB_ROOT="$RUNNER_TEMP/squarelands" npm run test:web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
-          name: Squarelands-update
-          path: dist/update/*.squarelands-update.gz
-          if-no-files-found: error
-          retention-days: 7
-
-  package:
-    needs: check
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.role != 'update') ||
-      (github.event_name == 'push' && !github.event.deleted &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
-    name: Build ${{ matrix.target }} ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, target: mac, arch: arm64 }
-          - { os: macos-latest, target: mac, arch: x64 }
-          - { os: windows-latest, target: win, arch: x64 }
-          - { os: ubuntu-latest, target: linux, arch: x64 }
-    env:
-      ROLE: ${{ inputs.role || 'all' }}
-      TARGET: ${{ matrix.target }}
-      ARCH: ${{ matrix.arch }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: '24', cache: npm }
-      - run: npm ci
-        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
-      - run: node scripts/package.mjs "$ROLE" "$TARGET" "$ARCH"
-      - run: node scripts/check-portable.mjs "$ROLE" "$TARGET" "$ARCH"
-      - name: Collect portable archives under stable names
-        run: |
-          shopt -s nullglob
-          mkdir -p dist/portable
-          ext=zip
-          if [[ $TARGET == linux ]]; then ext=tar.gz; fi
-          for product in Server Client; do
-            role=$(echo "$product" | tr '[:upper:]' '[:lower:]')
-            if [[ $ROLE != all && $ROLE != "$role" ]]; then continue; fi
-            files=(dist/"$role"/Squarelands-"$product"-*."$ext")
-            [[ ${#files[@]} == 1 && -s ${files[0]} ]]
-            mv "${files[0]}" "dist/portable/Squarelands-$product-$TARGET-$ARCH.$ext"
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Squarelands-${{ matrix.target }}-${{ matrix.arch }}
-          path: dist/portable/*
+          name: Squarelands-Web
+          path: |
+            dist/web/Squarelands-Web.zip
+            dist/web/SHA256SUMS.txt
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    name: Publish complete downloads
-    needs: [check, package]
+    name: Publish web game
+    needs: check
     if: github.event_name == 'push' && !github.event.deleted && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: write
@@ -103,16 +53,15 @@ jobs:
       group: release-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: Squarelands-*
+          name: Squarelands-Web
           path: dist/release
-          merge-multiple: true
-      - name: Verify archives, generate SHA-256 checksums and publish
+      - name: Verify and publish ZIP and checksum
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

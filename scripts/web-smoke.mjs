@@ -6,7 +6,8 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
 function waitForServer(server) {
@@ -39,6 +40,19 @@ async function checkGame(page, url) {
   }
 
   await page.goto(url);
+  await page.locator('#auth .crest').evaluate(image => image.decode());
+  const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll(links =>
+    Promise.all(links.map(async link => {
+      const image = new Image();
+      image.src = link.href;
+      await image.decode();
+      return [link.rel, link.sizes.value, `${image.naturalWidth}x${image.naturalHeight}`];
+    })));
+  for (const [rel, size] of [['icon', 16], ['icon', 32], ['icon', 512], ['apple-touch-icon', 180]]) {
+    const dimensions = `${size}x${size}`;
+    assert.ok(icons.some(([type, declared, actual]) => type === rel && declared === dimensions && actual === dimensions),
+      `Missing or incorrectly sized ${rel} (${dimensions})`);
+  }
   await click('#auth .language');
   await visible('html[lang="en"] #auth-submit');
   await click('#auth .language');
@@ -205,7 +219,9 @@ async function checkGame(page, url) {
 }
 
 const directory = await mkdtemp(join(tmpdir(), 'squarelands-web-'));
-const server = fork(new URL('../server/index.js', import.meta.url), {
+const root = resolve(process.env.SQUARELANDS_WEB_ROOT || fileURLToPath(new URL('..', import.meta.url)));
+const server = fork(join(root, 'server/index.js'), {
+  cwd: root,
   env: { ...process.env, HOST: '127.0.0.1', TCP_HOST: '127.0.0.1', PORT: '0', TCP_PORT: '0', DATA_DIR: directory, ROOT_PASSWORD:'temporary-web-test-password' }
 });
 let browser;

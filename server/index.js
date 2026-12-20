@@ -2,6 +2,7 @@ import { ensureRoom } from './storage.js';
 import { clockDue, controlClock, restartClock } from './clock.js';
 import {VERSION} from '../shared/release.js';
 import http from 'node:http';
+import { once } from 'node:events';
 import {createGameTcpServer} from './tcp.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -13,6 +14,31 @@ import { inside, readBody, proxyResolver } from './http-utils.js';
 import { Game, createState } from './game.js';
 import {editTile} from './admin-tools.js';
 import { PRICES, RESOURCES } from '../shared/config.js';
+import { startupOptions, localUrl, openBrowser } from './web-start.js';
+let options;
+try {
+  options = startupOptions();
+} catch (error) {
+  console.error(`启动参数错误：${error.message}\n用法：node server/index.js [--open]`);
+  process.exit(1);
+}
+
+// Reserve both ports before opening a save. HTTP may receive requests while TCP resolves its host.
+let ready = false;
+const server = http.createServer(dispatch);
+const tcp = createGameTcpServer({ dispatch, version: VERSION });
+const host = process.env.HOST || '127.0.0.1';
+async function listen(listener, service, port, address) {
+  try {
+    await once(listener.listen(port, address), 'listening');
+  } catch (error) {
+    await new Promise(resolve => process.stderr.write(`${service} 启动失败：${error.message}\n`, resolve));
+    process.exit(1);
+  }
+}
+await listen(server, 'HTTP', options.port, host);
+await listen(tcp, 'TCP', options.tcpPort, process.env.TCP_HOST || host);
+
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const dataDir=resolve(process.env.DATA_DIR||resolve(root,'data')); mkdirSync(dataDir,{recursive:true,mode:0o700});
 const db=new DatabaseSync(resolve(dataDir,'game.sqlite'));db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE, salt TEXT, hash TEXT, role TEXT, banned INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT, expires INTEGER); CREATE TABLE IF NOT EXISTS saves (id INTEGER PRIMARY KEY, state TEXT);');
@@ -62,7 +88,8 @@ const admin=(user,p)=>{
   else throw new Error('未知管理操作');
 };
 const body=readBody;
-const dispatch=async(req,res)=>{
+async function dispatch(req,res){
+  if (!ready) return res.writeHead(503, { Connection: 'close' }).end();
   const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
   try{
     const url=new URL(req.url,'http://localhost');
@@ -105,18 +132,28 @@ const dispatch=async(req,res)=>{
     const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'};
     res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"});res.end(req.method==='HEAD'?undefined:readFileSync(file));
   }catch(error){if(error.retryAfter)res.setHeader('Retry-After',String(error.retryAfter));json(error.status||400,{error:error.message||'请求失败',...(error.supply?{shortage:error.supply}:{})});}
-};
-const server=http.createServer(dispatch);
-const tcp=createGameTcpServer({dispatch,version:VERSION});
-const port=Number(process.env.PORT||3210),host=process.env.HOST||'127.0.0.1';
-tcp.on('error',error=>{console.error(`TCP 启动失败：${error.message}`);shutdown();});
-server.on('error',error=>{clearInterval(timer);clearInterval(cleanup);db.close();process.stderr.write(`服务端启动失败：${error.message}\n`,()=>process.exit(1));});
-server.listen(port,host,()=>{const url=`http://${host}:${server.address().port}`;console.log(`方域服务端已启动 ${url}`);const tcpPort=Number(process.env.TCP_PORT??(port===0?0:port+1));tcp.listen(tcpPort,process.env.TCP_HOST||host,()=>{const tcpUrl=`${process.env.TCP_TLS_CERT?'tls':'tcp'}://${host}:${tcp.address().port}`;console.log(`TCP ${tcpUrl}`);process.send?.({type:'ready',url,tcpUrl,tcpPort:tcp.address().port});});});
+}
 const timer=setInterval(()=>{const wallTime=Date.now();if(!clockDue(game,wallTime))return;const snapshot=structuredClone(game.state);try{game.tick(wallTime,false);save();}catch(e){game.state=snapshot;console.error('世界更新失败',e);}},250);
 const cleanup=setInterval(()=>{db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());for(const [key,value]of attempts)if(value.reset<Date.now())attempts.delete(key);},60000);
 let shuttingDown=false;
-function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(timer);clearInterval(cleanup);tcp.shutdown();game.tick(Date.now(),false);save();console.log('正在安全关闭世界并保存存档…');server.close(()=>{db.close();process.exit(0);});server.closeIdleConnections();setTimeout(()=>server.closeAllConnections(),3000).unref();}
+function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(timer);clearInterval(cleanup);tcp.shutdown();game.tick(Date.now(),false);save();console.log('正在安全关闭世界并保存存档…');server.close(()=>{db.close();process.exit();});server.closeIdleConnections();setTimeout(()=>server.closeAllConnections(),3000).unref();}
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,shutdown);
 process.on('message',message=>{if(message?.type==='shutdown')shutdown();});
-// If the GUI crashes, stop instead of leaving a hidden server behind.
+// Stop with the parent process when launched via IPC.
 if(process.send)process.on('disconnect',shutdown);
+
+for (const listener of [server, tcp]) listener.on('error', error => {
+  console.error('服务端运行失败：', error);
+  process.exitCode = 1;
+  shutdown();
+});
+ready = true;
+const url = localUrl('http', server.address());
+const tcpUrl = localUrl(process.env.TCP_TLS_CERT ? 'tls' : 'tcp', tcp.address());
+console.log(`方域服务端已启动 ${url}`);
+console.log(`TCP ${tcpUrl}`);
+process.send?.({type:'ready',url,tcpUrl,tcpPort:tcp.address().port});
+if (options.open) {
+  console.log('请保持此窗口开启，按 Ctrl+C 保存并关闭服务。');
+  openBrowser(url);
+}

@@ -1,80 +1,76 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { extractFile } from '@electron/asar';
+import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
+import { archiveName, checksum, output, webFiles } from './package.mjs';
+import { VERSION } from '../shared/release.js';
 
-const [selection, platform, arch] = process.argv.slice(2);
-const hosts = { mac: 'darwin', win: 'win32', linux: 'linux' };
-assert(['all', 'server', 'client'].includes(selection) && Object.hasOwn(hosts, platform) && ['arm64', 'x64'].includes(arch),
-  'Usage: node scripts/check-portable.mjs <all|server|client> <mac|win|linux> <arm64|x64>');
-
-for (const role of selection === 'all' ? ['server', 'client'] : [selection]) {
-  const product = `Squarelands ${role === 'server' ? 'Server' : 'Client'}`;
-  const dir = resolve('dist', role, platform + (arch === 'x64' ? '' : `-${arch}`));
-  const root = platform === 'mac' ? join(dir, `${product}.app`, 'Contents') : `${dir}-unpacked`;
-  const executable = join(root, { mac: `MacOS/${product}`, win: `${product}.exe`, linux: `squarelands-${role}` }[platform]);
-  const archive = join(root, platform === 'mac' ? 'Resources' : 'resources', 'app.asar');
-  const read = file => extractFile(archive, join(...file.split('/')));
-  assert(statSync(executable).size > 0, executable);
-  assert(statSync(join(root, 'QUICKSTART.txt')).size > 0);
-  const metadata = JSON.parse(read('package.json'));
-  assert.equal(metadata.squarelandsRole, role);
-  assert.equal(metadata.main, role === 'server' ? 'electron/server-main.cjs' : 'electron/main.cjs');
-  const required = [metadata.main, `electron/${role}-preload.cjs`, `electron/ui/${role}.html`, `electron/ui/${role}.js`,
-    'electron/settings.cjs', 'electron/ui/desktop.css', 'electron/ui/i18n.js', 'shared/i18n.js'];
-  if (role === 'server') required.push('electron/server-controller.cjs', 'electron/core-update.cjs', 'server/index.js',
-    'server/industry.js', 'server/research.js', 'server/bot-industry.js', 'shared/industry.js', 'shared/research.js',
-    'client/industry.js', 'client/industry.css', 'client/research.js', 'client/research.css', 'client/production-chain.js',
-    'server/bot-growth.js', 'server/shop.js', 'server/market.js', 'server/contracts.js', 'client/market.js',
-    'client/market-quotes.js', 'client/market-contracts.js', 'client/market.css',
-    'shared/storage.js', 'server/storage.js', 'server/balance.js', 'server/bots.js', 'server/clock.js',
-    'client/tutorial.js', 'client/bots.js', 'client/bots.css', 'client/clock.js', 'client/storage.css',
-    'shared/config.js', 'client/index.html', 'client/app.js', 'client/style.css',
-    'client/planning.js', 'client/economy.js', 'client/map-extras.js', 'client/flags.js', 'client/cargo.js',
-    'client/planning.css', 'client/map-extras.css', 'client/economy.css', 'client/dispatch.css',
-    'client/abandon.js', 'shared/abandon.js', 'server/abandon.js', 'shared/planning.js', 'shared/flags.js', 'server/planning.js', 'server/economy.js', 'server/cargo.js', 'server/expansion.js');
-  for (const file of required) assert(read(file).length > 0, file);
-  console.log(`${product} ${platform}-${arch}: packaged files verified`);
-  if (role === 'server' && process.platform === hosts[platform] && process.arch === arch) {
-    await checkServer(executable, join(archive, 'server/index.js'), metadata.version);
+const bytes = readFileSync(join(output, archiveName));
+assert.equal(readFileSync(join(output, 'SHA256SUMS.txt'), 'utf8'), checksum(bytes));
+const files = unzipSync(bytes), expected = webFiles();
+assert.deepEqual(Object.keys(files).sort(), Object.keys(expected).sort());
+const cwd = mkdtempSync(join(tmpdir(), 'squarelands-web-package-'));
+try {
+  for (const [path, source] of Object.entries(expected)) {
+    assert.equal(Buffer.compare(files[path], source), 0, path);
+    const file = join(cwd, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, files[path]);
   }
+  const first = await run();
+  await run(first);
+  console.log(`Verified ${archiveName} · ${Object.keys(files).length} files · web, login, shutdown and restart`);
+} finally {
+  rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
 }
 
-async function checkServer(execPath, entry, version) {
-  const cwd = mkdtempSync(join(tmpdir(), 'squarelands-portable-'));
+async function run(previous) {
+  const env = { ...process.env, HOST:'127.0.0.1', PORT:'0', TCP_HOST:'127.0.0.1', TCP_PORT:'0', COOKIE_SECURE:'0' };
+  // Exercise the default data/ path in the extracted copy, including a fresh root account.
+  delete env.DATA_DIR;
+  delete env.ROOT_PASSWORD;
+  const child = fork(join(cwd, 'server/index.js'), [], {cwd, env, stdio:['ignore','ignore','inherit','ipc']});
+  const closed = once(child, 'close');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
+  let bootstrap;
   try {
-    const child = fork(entry, [], {
-      cwd, execPath, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DATA_DIR: cwd, HOST: '127.0.0.1', PORT: '0', TCP_HOST: '127.0.0.1', TCP_PORT: '0' }
-    });
-    const closed = new Promise(resolve => child.once('close', resolve));
-    const timeout = setTimeout(() => child.kill('SIGKILL'), 30000);
-    try {
-      const url = await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', code => reject(new Error(`Server exited before ready (${code})`)));
-        child.on('message', msg => { if (msg.type === 'ready') resolve(msg.url); });
+    const url = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', code => reject(new Error(`Packaged server stopped before ready (${code})`)));
+      child.on('message', msg => {
+        if (msg.type === 'bootstrap') bootstrap = msg.password;
+        if (msg.type === 'ready') resolve(msg.url);
       });
-      const signal = AbortSignal.timeout(10000);
-      const health = await fetch(`${url}/api/health`, { signal });
-      assert.equal(health.status, 200);
-      const identity = await health.json();
-      assert.equal(identity.service, 'squarelands');
-      assert.equal(identity.version, version);
-      const page = await fetch(url, { signal });
-      assert.equal(page.status, 200);
-      assert.match(await page.text(), /app\.js/);
-      child.send({ type: 'shutdown' });
-      assert.equal(await closed, 0);
-      console.log('Bundled server passed HTTP and shutdown checks');
-    } finally {
-      clearTimeout(timeout);
-      if (child.exitCode === null) child.kill('SIGKILL');
-      await closed;
+    });
+    const signal = AbortSignal.timeout(10000);
+    const health = await (await fetch(`${url}/api/health`, {signal})).json();
+    assert.equal(health.service, 'squarelands');
+    assert.equal(health.version, VERSION);
+    assert.match(await (await fetch(url, {signal})).text(), /client\/app\.js/);
+    for (const path of ['client/app.js', 'client/valley.png', 'shared/config.js']) {
+      const response = await fetch(`${url}/${path}`, {signal});
+      assert.equal(response.status, 200, path);
+      assert.equal(Buffer.compare(Buffer.from(await response.arrayBuffer()), files[path]), 0, path);
     }
+    if (previous) assert.equal(bootstrap, undefined);
+    const password = previous?.password ?? bootstrap;
+    assert.ok(password);
+    const response = await fetch(`${url}/api/login`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, signal,
+      body:JSON.stringify({ username:'root', password })
+    });
+    assert.equal(response.status, 200);
+    const {user} = await response.json();
+    if (previous) assert.equal(user.id, previous.id);
+    child.send({ type:'shutdown' });
+    assert.equal((await closed)[0], 0);
+    return {id:user.id, password};
   } finally {
-    rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
+    clearTimeout(timer);
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await closed;
   }
 }

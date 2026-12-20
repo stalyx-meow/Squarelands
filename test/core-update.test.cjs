@@ -25,23 +25,3 @@ test('install, restart and roll back code without changing saves; reject corrupt
     assert.equal(fs.readFileSync(save,'utf8'),'precious save');
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
-test('real universal bundle starts from external code and preserves login across restart', async t => {
-  const { execFileSync } = require('node:child_process');
-  const { createServer } = require('node:net');
-  const { once } = require('node:events');
-  const { ServerController } = require('../electron/server-controller.cjs');
-  const version = JSON.parse(fs.readFileSync(path.resolve('package.json'),'utf8')).version;
-  execFileSync(process.execPath,['scripts/package-update.mjs']);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'squarelands-live-update-'));
-  const socket = createServer(); socket.listen(0,'127.0.0.1'); await once(socket,'listening'); const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
-  const updates = new CoreUpdates(path.join(dir,'updates'),path.resolve('server/index.js'),'1.2.1');
-  updates.install(path.resolve(`dist/update/Squarelands-Update-${version}.squarelands-update.gz`));
-  const dataDir = path.join(dir,'world'); fs.mkdirSync(dataDir);
-  const controller = new ServerController({entry:updates.entry(),dataDir,config:{host:'127.0.0.1',port}});
-  t.after(async()=> { await controller.stop(); fs.rmSync(dir,{recursive:true,force:true}); });
-  let state = await controller.start(); const password = state.initialPassword;
-  assert.equal((await (await fetch(state.localUrl+'/api/health')).json()).version,version);
-  assert.match(await (await fetch(state.localUrl+'/client/inventory.js')).text(),/warehouseHTML/);
-  await controller.stop(); controller.password = null; state = await controller.start();
-  const login = await fetch(state.localUrl+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'root',password})}); assert.equal(login.status,200);
-});

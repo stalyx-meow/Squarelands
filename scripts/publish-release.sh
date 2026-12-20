@@ -1,31 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd dist/release
-shopt -s nullglob
-updates=(Squarelands-Update-*.squarelands-update.gz)
-[[ ${#updates[@]} == 1 && -s ${updates[0]} ]]
-for archive in Squarelands-{Client,Server}-{win-x64.zip,mac-arm64.zip,mac-x64.zip,linux-x64.tar.gz}; do
-  if [[ $archive == *.zip ]]; then unzip -tq "$archive"; else tar -tzf "$archive" >/dev/null; fi
-done
-archives=(Squarelands-*)
-[[ ${#archives[@]} == 9 ]]
+assets=(Squarelands-Web.zip SHA256SUMS.txt)
+unzip -tq Squarelands-Web.zip
+sha256sum Squarelands-Web.zip | cmp - SHA256SUMS.txt
 
 if [[ $GITHUB_REF == refs/heads/main ]]; then
   tag=continuous
-  mv "${updates[0]}" Squarelands-Update.squarelands-update.gz
 elif [[ $GITHUB_REF == refs/tags/v* ]]; then
   tag=$GITHUB_REF_NAME
 else
   exit 1
 fi
-sha256sum Squarelands-* > SHA256SUMS.txt
-assets=(Squarelands-* SHA256SUMS.txt)
+cat > notes.md <<EOF
+**加入游戏只需浏览器。** 打开服主分享的网址即可注册或登录。
+
+[下载网页版完整包](https://github.com/$GH_REPO/releases/download/$tag/Squarelands-Web.zip) · [校验文件](https://github.com/$GH_REPO/releases/download/$tag/SHA256SUMS.txt)
+
+自己玩或开服请安装 [Node.js 24+](https://nodejs.org/)，将 ZIP 完整解压。Windows 双击 start.bat，macOS 双击 start.command，Linux 运行 \`sh start.sh\`。默认仅本机可访问。首次启动请保存终端中的 root 密码，升级前请停服并备份存档目录。
+
+[开服与联机](https://github.com/$GH_REPO/blob/$GITHUB_SHA/readme.md) · [English](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.en.md) · [源码](https://github.com/$GH_REPO/commit/$GITHUB_SHA) · [构建](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
+EOF
 
 if [[ $tag != continuous ]]; then
-  # A version tag is a permanent snapshot. Never replace files on earlier releases.
-  gh release create "$tag" --verify-tag --generate-notes "${assets[@]}"
+  gh release create "$tag" --verify-tag --notes-file notes.md --generate-notes "${assets[@]}"
   exit 0
 fi
+printf '\n旧版 Client、Server 和专用更新包仅供历史版本使用。后续构建统一提供 Squarelands-Web.zip 和校验文件。\n' >> notes.md
 
 repo="repos/$GH_REPO"
 current_main() {
@@ -38,13 +39,6 @@ current_main() {
 }
 current_main
 title="方域 · 网页版最新构建 (${GITHUB_SHA:0:8})"
-cat > notes.md <<EOF
-**自己玩或开服请下载 Server**，包含游戏网页、图形控制台和运行时。解压运行 Squarelands Server，点击「打开游戏 / 管理页面」。其他玩家在浏览器打开服主分享的网址即可。Client 是可选的桌面窗口。
-
-- Windows 选 win-x64，Linux 桌面选 linux-x64，Apple 芯片选 mac-arm64，Intel Mac 选 mac-x64。
-- 升级前请停服并备份。已安装轻量更新的服主如要使用完整包内置代码，请在停服时回退代码至按钮变灰。应用未签名、未公证。
-- [按系统下载 / Download by platform](https://github.com/$GH_REPO/blob/main/readme.md) · [English](https://github.com/$GH_REPO/blob/main/README.en.md) · [源码 / Source](https://github.com/$GH_REPO/commit/$GITHUB_SHA) · [构建 / Build](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)
-EOF
 flags=(--target "$GITHUB_SHA" --title "$title" --notes-file notes.md --prerelease --latest=false)
 if ! gh release view "$tag" >/dev/null 2>&1; then
   gh release create "$tag" "${flags[@]}" "${assets[@]}"
@@ -69,15 +63,34 @@ current_main
 rename_asset() {
   gh api -X PATCH "$repo/releases/assets/$1" -f name="$2" --silent
 }
+# Keep both originals until all public names have switched.
+undo_ids=()
+undo_names=()
+obsolete=()
+switch_name() {
+  rename_asset "$1" "$3"
+  undo_ids+=("$1")
+  undo_names+=("$2")
+}
+rollback() {
+  local i
+  for ((i=${#undo_ids[@]}-1; i>=0; i--)); do
+    rename_asset "${undo_ids[i]}" "${undo_names[i]}" || echo "Could not restore asset ${undo_ids[i]} to ${undo_names[i]}" >&2
+  done
+}
+trap rollback EXIT
 for file in "${assets[@]}"; do
   old=$(asset_id "$file" || true)
   new=$(asset_id "next-$file")
-  if [[ -n $old ]]; then rename_asset "$old" "previous-$old-$file"; fi
-  if ! rename_asset "$new" "$file"; then
-    if [[ -n $old ]]; then rename_asset "$old" "$file"; fi
-    exit 1
+  if [[ -n $old ]]; then
+    switch_name "$old" "$file" "previous-$old-$file"
+    obsolete+=("$old")
   fi
-  if [[ -n $old ]]; then gh api -X DELETE "$repo/releases/assets/$old" --silent; fi
+  switch_name "$new" "next-$file" "$file"
+done
+trap - EXIT
+for ((i=0; i<${#obsolete[@]}; i++)); do
+  gh api -X DELETE "$repo/releases/assets/${obsolete[i]}" --silent
 done
 gh api -X PATCH "$repo/git/refs/tags/continuous" -f sha="$GITHUB_SHA" -F force=true --silent
 gh release edit "$tag" "${flags[@]}"
