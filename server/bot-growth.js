@@ -1,5 +1,6 @@
 import { territoryCapacity } from './features.js';
 import { payment } from '../shared/money.js';
+import { financed } from '../shared/finance.js';
 import { shopCents } from './shop.js';
 import { quoteMarket } from './market.js';
 import { inboundAmount, previewDispatch } from './cargo.js';
@@ -50,25 +51,93 @@ export function materialOrder(game,c,f,cost,budget,goal='materials') {
   }
 }
 
-// Colonies inherit no iron under the default founding cost. A single real
-// shipment from the capital can cover a generator and the first utilities.
+const powered = (game,c) => c.buildings.some(b=>!b.readyAt&&game.definition(b).output.power);
+const startup = 400, freightBuffer = 50;
+
+// Upgrade a bottleneck facility before adding more plots or cities. The
+// trigger is based on the city's real stock reserve and current production
+// line, so a wealthy city cannot remain stuck on a level-one utility forever.
+export function infrastructurePlan(game,c,f,budget) {
+  if (!f || c.upgradeAt || c.buildings.some(b=>b.readyAt) ||
+      game.constructionAvailable(c)<game.config.rules.constructionWorkers) return;
+  for (const [type,key] of [['waterworks','water'],['farm','food'],['foodworks','goods']]) {
+    if (c.stock[key]+inboundAmount(game,c,key)>=reserveFor(game,c,key) || c.rates?.[key]>0) continue;
+    const b=c.buildings.find(v=>v.type===type&&!v.readyAt&&v.level<game.config.rules.maxBuildingLevel);
+    if (!b) continue;
+    const def=game.definition(b);
+    if (game.available(c)<def.workers || def.power && c.powerBalance?.shortfall>0 ||
+        Object.entries(def.input).some(([k,n])=>c.stock[k]<n*b.level)) continue;
+    const cost=game.buildingCost(type,b.level+1);
+    if (cost.money>budget || Object.entries(cost).some(([k,n])=>c.stock[k]<n)) continue;
+    return {action:'upgrade',params:{buildingId:b.id},cost:cost.money,goal:'infrastructure',type};
+  }
+}
+
+// A single missed delivery or a busy freight crew is not a labor shortage.
+// Shed optional work only when returning crews would still leave a deficit.
+const optionalWork=['rare','silver','gold','copperSmelter','copper','mall','laboratory'];
+export function recoveryPlan(game,c,f) {
+  if (!f || c.readyAt || c.upgradeAt || c.buildings.some(b=>b.readyAt) || (c.basicSupply??1)>=.9) return;
+  if (game.available(c)+Math.max(0,(c.transportWorkers||0)-(c.transportReserve??4))>=0) return;
+  for (const type of optionalWork) {
+    if (type==='laboratory' && game.state.research?.[c.owner]?.active?.cityId===c.id) continue;
+    const b=c.buildings.find(v=>v.type===type && game.definition(v).workers>0 && !financed(c,v.id,game.state));
+    if (b) return {action:'demolish',params:{buildingId:b.id,expectedLevel:b.level,expectedType:type},goal:'recoveryDemolish',type};
+  }
+}
+
+export function canExpand(game,c,f,task,budget,now) {
+  const {foundingCost,foundingWorkers,maxCityLevel}=game.config.rules;
+  if (!f.expand || now<(f.expandAt||0) || c.upgradeAt || c.level<Math.min(3,maxCityLevel)) return false;
+  if (!['lumber','quarry','waterworks','farm'].every(type=>has(c,type)) ||
+      c.stock.water<=50 || c.stock.food<=50 || game.available(c)<foundingWorkers) return false;
+  const cities=game.state.cities.filter(city=>city.owner===f.id);
+  // Expansion is a reward for a stable network. Do not open another colony
+  // while an existing city is starving, losing population or out of workers.
+  if (cities.length>=game.cityLimit(f.id) || cities.some(city=>city.readyAt || !powered(game,city) ||
+      !has(city,'waterworks') || !has(city,'farm') || (city.basicSupply??1)<.9 ||
+      city.population<=game.config.rules.minPopulation+4 || game.available(city)<0 ||
+      city.stock.food<reserveFor(game,city,'food') || city.stock.water<reserveFor(game,city,'water'))) return false;
+  if (budget<foundingCost.money || Object.entries(foundingCost).some(([k,n])=>c.stock[k]<n)) return false;
+  // Leave enough for a separate, paid delivery once the new site is ready.
+  const home=cities[0];
+  const available=home.stock.money-(home===c?foundingCost.money:0);
+  if (available<(f.plans[home.id]?.reserve??task.reserve)+startup+freightBuffer) return false;
+  return f.trade || home.stock.iron>=game.buildingCost('wind').iron || home.stock.copper>=game.buildingCost('solar').copper;
+}
+
+// Pay for a generator and the first utilities through a real delivery. A
+// previously funded, stalled city may receive one additional recovery load.
 export function colonySupply(game,c,f,budget) {
   if (!f.expand || budget<150 || game.state.cities.find(city=>city.owner===f.id)!==c) return;
-  const to=game.state.cities.find(city=>city.owner===f.id && city!==c && !city.readyAt && city.level===1 &&
-    !f.supported?.includes(city.id) && !city.buildings.some(b=>game.definition(b).output.power));
+  const to=game.state.cities.find(city=>{
+    if (city.owner!==f.id || city===c || city.readyAt || city.level!==1 || inboundAmount(game,city,'money')) return false;
+    if (!f.supported?.includes(city.id) && !powered(game,city)) return true;
+    const reserve=f.plans[city.id]?.reserve??250;
+    const utilities=!powered(game,city) || !has(city,'farm') || !has(city,'waterworks');
+    const upgradeFund=!utilities && !city.upgradeAt && city.level<game.config.rules.maxCityLevel &&
+      !f.rescued?.includes(city.id) && city.stock.money<reserve+game.cityCost(city.level).money;
+    return budget>=startup+freightBuffer &&
+      ((!f.rescued?.includes(city.id) && utilities && city.stock.money<reserve+game.buildingCost('waterworks').money) ||
+       (upgradeFund && (!f.trade || (city.basicSupply??0)>=.9)));
+  });
   if (!to) return;
   const max=game.config.trade.maxAmount;
-  const missing=game.buildingCost('wind').iron-to.stock.iron-inboundAmount(game,to,'iron');
-  const iron=Math.floor(Math.min(max,Math.ceil(missing),c.stock.iron,game.room(to,'iron')));
-  const money=Math.floor(Math.min(max,400,budget-50,game.transportAvailable(c)*game.config.economy.unitsPerWorker-Math.max(0,iron)));
+  const material=c.stock.iron>=game.buildingCost('wind').iron?'iron':'copper';
+  const needed=game.buildingCost(material==='iron'?'wind':'solar')[material];
+  const missing=Math.ceil(needed-to.stock[material]-inboundAmount(game,to,material));
+  const units=!powered(game,to) && missing>0 && missing<=Math.min(max,c.stock[material],game.room(to,material)) ? missing : 0;
+  if (!f.trade && !powered(game,to) && missing>0 && !units) return;
+  const money=Math.floor(Math.min(max,startup,budget-freightBuffer,game.transportAvailable(c)*game.config.economy.unitsPerWorker-units));
   if (money<100) return;
-  const cargo=iron>0 ? {money,iron} : {money};
+  const cargo=units ? {money,[material]:units} : {money};
   try {
     // Preview the same route that dispatchCargo will select, then check
     // the whole debit against the AI's stricter spending limit.
     const {quote}=previewDispatch(game,c,to,cargo);
     if (money+quote.fee>budget) return;
-    return {action:'dispatchCargo',params:{to:to.id,cargo},cost:money+quote.fee,goal:'support'};
+    const goal=f.supported?.includes(to.id) || powered(game,to)?'recovery':'support';
+    return {action:'dispatchCargo',params:{to:to.id,cargo},cost:money+quote.fee,goal};
   } catch { return; } // No available route or insufficient budget this cycle.
 }
 
@@ -89,11 +158,10 @@ export function growthPlan(game,f,c,task,budget,now) {
   // Gradual acquisition also allows cities with spare plots to progress.
   const nextLevel = full || (established && c.level<game.config.rules.maxCityLevel && claimed.length>=Math.ceil(territoryCapacity(c)*.6));
   const water = has(c,'waterworks'), farm = has(c,'farm');
-  const powered = c.buildings.some(b=>game.definition(b).output.power);
   if (nextLevel) {
     if (c.level>=game.config.rules.maxCityLevel || game.constructionAvailable(c)<game.config.rules.constructionWorkers) return;
     if (game.available(c)<game.config.rules.civilWorkers) return;
-    if (free.length && !(powered && farm && (water || c.stock.water>=reserveFor(game,c,'water')*2))) return;
+    if (free.length && !(powered(game,c) && farm && (water || c.stock.water>=reserveFor(game,c,'water')*2))) return;
     if (c.level>1 && free.length>1 && !established) return;
   } else if ((!established || c.level>=game.config.rules.maxCityLevel) && free.length>=2 && (water || free.some(k=>game.nearWater(...k.split(',').map(Number))))) return;
   const {unlockMoney,unlockWood,unlockStone}=game.config.territory;

@@ -124,14 +124,116 @@ function meadow(r, rand, seed) {
   }
 }
 
-function hill(r, x, y, size) {
+const biomeColors = {
+  forest:'#63985c', grassland:'#a8ce71', desert:'#e3be77', snow:'#dce7dd', wetland:'#72a996'
+};
+
+export function tileColor(tile) {
+  if(tile.biome && tile.terrain==='mountain')return tile.biome==='snow'?'#b1c4cd':'#758b82';
+  return !water.has(tile.terrain) && biomeColors[tile.biome] || {
+    plain:'#a6d56b', hill:'#c8d060', plateau:'#e8c36d', mountain:'#879f94',
+    river:'#49bdd9', lake:'#48bfd5', ocean:'#3295c5'
+  }[tile.terrain] || '#879f94';
+}
+
+function biomeGround(r,rand,base,shade,highlight) {
+  r(0,0,SIDE,SIDE,base);
+  for(let i=0;i<14;i++) {
+    const x=rand(30),y=rand(32),length=rand(7)+2;
+    r(x,y,length,1,i%3 ? shade : highlight);
+    if(i%4===0)r(x+2,y+1,Math.max(1,length-3),1,shade);
+  }
+}
+
+function biomeArt(r,terrain,biome,seed) {
+  const rand=random(seed);
+  if (biome==='forest') {
+    biomeGround(r,rand,'#63985c','#447c5a','#91b773');
+    for (const [x,y] of [[7,14],[20,13],[12,26],[26,27]]) {
+      if(rand(6)===0)continue;
+      tree(r,x+rand(5)-2,y+rand(5)-2,rand(3)===0,rand(4)===0);
+    }
+    r(24,21,3,1,'#d2cc88');r(26,20,1,1,'#f3e6a2');
+  } else if (biome==='grassland') {
+    biomeGround(r,rand,'#a8ce71','#84ae58','#c4db84');
+    for(let i=0;i<15;i++) {
+      const x=rand(31),y=rand(30);
+      r(x,y,2,1,'#739d4f');r(x+1,y-1,1,1,i%4 ? '#e2d87e' : '#fff2b3');
+    }
+  } else if (biome==='desert') {
+    biomeGround(r,rand,'#e3be77','#c49b63','#f2d999');
+    for(let i=0;i<3;i++) {
+      const x=rand(23)+2,y=rand(19)+9;
+      r(x,y,rand(6)+4,1,'#f5dda3');r(x+2,y+1,7,1,'#c79f69');
+    }
+    const x=rand(17)+8,y=rand(10)+18;
+    if(seed%4===0 && terrain!=='mountain'){
+      r(x,y-8,2,11,'#477d5b');r(x-1,y-6,4,1,'#6a9b66');
+      r(x-4,y-7,2,5,'#477d5b');r(x-3,y-4,3,2,'#477d5b');
+      r(x+3,y-5,2,4,'#477d5b');r(x+1,y-3,3,2,'#477d5b');
+      r(x-2,y+3,7,1,'#aa8659');
+    }else{
+      for(let i=0;i<4;i++){
+        r(x-2*i,y+i,4+3*i,1,'#f6d590');
+        r(x+3+i,y+i,1+i,1,'#c99661');
+      }
+    }
+  } else if (biome==='snow') {
+    biomeGround(r,rand,'#dce7dd','#b8d3d7','#fffdf1');
+    for(let i=0;i<13;i++) {
+      const x=rand(31),y=rand(31);
+      r(x,y,rand(4)+2,1,i%2?'#f8fbf4':'#a6c9cf');
+    }
+    if(terrain==='mountain') {
+      peak(r,10,26,15+rand(5),rand);peak(r,23,28,17+rand(5),rand);
+    } else {
+      for(const [x,y] of [[7+rand(5),17+rand(8)],[21+rand(5),23+rand(7)]]) {
+        if(rand(4)===0)continue;
+        tree(r,x,y,true);r(x-5,y-12,11,4,'#f7faf1');r(x-3,y-14,7,2,'#fffef4');
+      }
+    }
+  } else if (biome==='wetland') {
+    biomeGround(r,rand,'#72a996','#477d82','#a1c4a3');
+    for(let i=0;i<4;i++) {
+      const x=rand(21)+1,y=rand(25)+2;
+      r(x,y,rand(7)+5,2,'#408d9b');r(x+2,y,3,1,'#88c4bd');
+    }
+    for(let i=0;i<11;i++) {
+      const x=rand(31),y=rand(27)+3;
+      r(x,y-3,1,5,'#356d57');r(x+1,y-4,1,4,'#79a76b');
+      if(i%3===0)r(x,y-5,1,2,'#a97955');
+    }
+  }
+  // Existing elevation forms remain recognizable beneath the new ecology.
+  if(biome!=='snow' && terrain==='mountain') {
+    if(seed%3)peak(r,seed%2?23:8,21,10+rand(5),rand);
+    peak(r,13+rand(8),25+rand(5),15+rand(7),rand);
+  }else if(terrain==='hill'){
+    const colors=biome==='snow'?['#89acb8','#b4d2d9','#e5f2f3','#fff']:
+      biome==='desert'?['#af7648','#d59656','#f4bf72','#ffdf96']:null;
+    hill(r,rand(14)+9,21+rand(7),5+rand(3),colors);
+  }else if(terrain==='plateau') {
+    const x=2+rand(7),y=18+rand(7),w=17+rand(6);
+    const [shade,rim,top]=biome==='snow'?['#7394a4','#a9c6cf','#f4ffff']:
+      biome==='desert'?['#ac704a','#d79655','#ffe29b']:['#836751','#bb9968','#c9cf82'];
+    for(let i=0;i<w;i++){
+      const depth=4+rand(3);
+      r(x+i,y,1,depth,shade);r(x+i,y,1,depth-1,i%4?rim:shade);
+    }
+    r(x+1,y-3,w-2,4,top);r(x+4,y-5,w-8,3,top);
+    r(x+3,y-1,w-7,1,'#fff4b4');
+  }
+}
+
+function hill(r, x, y, size, colors) {
   for (let i=0; i<size; i++) {
     const span = Math.floor(Math.sqrt(size*size-i*i)*1.2);
-    r(x-span,y-i,span*2+1,1,i<2 ? '#749743' : '#91ab45');
-    if (i>0) r(x-span,y-i,Math.floor(span*1.45)+1,1,'#bad052');
-    if (i>1) r(x-span,y-i,span,1,'#dada53');
-    if (i>=size-3) r(x-span,y-i,span+1,1,'#f4e57c');
+    r(x-span,y-i,span*2+1,1,colors?.[0]||(i<2 ? '#749743' : '#91ab45'));
+    if (i>0) r(x-span,y-i,Math.floor(span*1.45)+1,1,colors?.[1]||'#bad052');
+    if (i>1) r(x-span,y-i,span,1,colors?.[2]||'#dada53');
+    if (i>=size-3) r(x-span,y-i,span+1,1,colors?.[3]||'#f4e57c');
   }
+  if(colors)return;
   r(x-size+2,y-3,3,1,'#efdf70');
   r(x+3,y-2,2,1,'#93b440');
 }
@@ -225,14 +327,16 @@ function coastMask(neighbors) {
   let mask=0;
   for (let i=0; i<directions.length; i++) {
     const [dx,dy] = directions[i];
-    const terrain = neighbors(dx,dy);
+    const neighbor = neighbors(dx,dy), terrain=typeof neighbor==='string'?neighbor:neighbor?.terrain;
     if (terrain && !water.has(terrain)) mask |= 1<<i;
   }
   return mask;
 }
-function shore(r, mask) {
+function shore(r, mask, biome) {
   const wave = [0,0,0,1,1,1,0,0,0,0,-1,-1,0,0,0,0];
-  const bands = ['#b38c4f','#f8d881','#f9e99c','#dbfff0','#85e4d6','#6cdace','#68daccaa','#69d9c977'];
+  const bands = biome==='snow' ? ['#9bbec7','#d4e6df','#fffdf2','#effaf3','#b7e6e4','#76d6dc','#68daccaa','#69d9c977'] :
+    biome==='wetland' ? ['#426f68','#6d9d83','#94b99a','#9ed0ae','#77c4b6','#6cdace','#68daccaa','#69d9c977'] :
+    ['#b38c4f','#f8d881','#f9e99c','#dbfff0','#85e4d6','#6cdace','#68daccaa','#69d9c977'];
   for (let y=0; y<SIDE; y++) {
     for (let x=0; x<SIDE; x++) {
       const right=SIDE-1-x, bottom=SIDE-1-y;
@@ -246,6 +350,15 @@ function shore(r, mask) {
   }
 }
 
+function riverFlow(r,mask) {
+  const dark='#2585af65',lit='#a7eaf09c';
+  r(13,13,6,6,dark);r(15,14,3,2,lit);
+  if(mask&1){r(13,0,6,16,dark);r(16,0,2,15,lit);}
+  if(mask&2){r(16,13,16,6,dark);r(17,15,15,2,lit);}
+  if(mask&4){r(13,16,6,16,dark);r(15,17,2,15,lit);}
+  if(mask&8){r(0,13,16,6,dark);r(0,16,15,2,lit);}
+}
+
 function ore(r, color) {
   r(4,10,24,14,ink);
   r(8,6,16,22,ink);
@@ -255,10 +368,11 @@ function ore(r, color) {
   r(17,18,7,3,'#22243966');
 }
 
-export function drawTile(g, t, x, y, w, h=w, neighbors=null) {
-  const {terrain, deposit} = t;
+export function drawTile(g, t, x, y, w, h=w, neighbors=null, modern=t.elevation!=null) {
+  const {terrain, deposit, biome} = t;
   const seed=variant(t.x,t.y);
-  const image = sprite(terrain+seed,r=>terrainArt(r,terrain,seed));
+  const art=(r,v)=>biome && !water.has(terrain)?biomeArt(r,terrain,biome,v):terrainArt(r,terrain,v);
+  const image = sprite(terrain+(biome||'')+seed,r=>art(r,seed));
   if (w>h*1.25) {
     // Wide inspector thumbnails extend the landscape instead of stretching it.
     const center=x+(w-h)/2;
@@ -268,14 +382,27 @@ export function drawTile(g, t, x, y, w, h=w, neighbors=null) {
     g.clip();
     for (let i=-Math.ceil(w/h/2); i<=Math.ceil(w/h/2); i++) {
       const v = variant(t.x+i,t.y);
-      stamp(g,sprite(terrain+v,r=>terrainArt(r,terrain,v)),center+h*i,y,h,h);
+      stamp(g,sprite(terrain+(biome||'')+v,r=>art(r,v)),center+h*i,y,h,h);
     }
     g.restore();
   } else {
     stamp(g,image,x,y,w,h);
+    if (modern && neighbors && terrain==='river' && w>=12) {
+      let mask=0;
+      for (let i=0;i<4;i++) {
+        const [dx,dy]=directions[i],neighbor=neighbors(dx,dy);
+        const neighborTerrain=typeof neighbor==='string'?neighbor:neighbor?.terrain;
+        if(neighborTerrain && water.has(neighborTerrain))mask|=1<<i;
+      }
+      if(mask)stamp(g,sprite('river-flow'+mask,r=>riverFlow(r,mask)),x,y,w,h);
+    }
     if (neighbors && water.has(terrain)) {
       const mask=coastMask(neighbors);
-      if (mask) stamp(g,sprite('shore'+mask,r=>shore(r,mask)),x,y,w,h);
+      if (mask) {
+        const adjacent=neighbors(0,-1)?.biome || neighbors(1,0)?.biome || neighbors(0,1)?.biome || neighbors(-1,0)?.biome;
+        const shoreBiome=adjacent==='snow'||adjacent==='wetland'?adjacent:'';
+        stamp(g,sprite('shore'+mask+shoreBiome,r=>shore(r,mask,shoreBiome)),x,y,w,h);
+      }
     }
     if (w>=20) {
       g.fillStyle='#193a3622';

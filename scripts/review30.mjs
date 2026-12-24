@@ -35,7 +35,7 @@ async function stop(){
   await closed;
 }
 for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.once(signal,()=>void stop());
-function prepare(g,root,rival,check){
+function prepare(g,root,rival,check,editTile){
   g.refreshShop();
   Object.assign(g.config.rules,{cycleSeconds:8,tickSeconds:1});
   g.action(root,'botSettings',{enabled:true,stewardship:false});
@@ -46,11 +46,11 @@ function prepare(g,root,rival,check){
   g.state.research={[root.id]:{known:['railway','aviation','highSpeedRail','smelting','mechanics','automation'],licensed:[],active:null,held:{},offers:[]}};
   for(const tile of g.state.world.tiles){
     if(tile.x>=9&&tile.x<=29&&tile.y>=11&&tile.y<=17){
-      tile.terrain=tile.y===17?'river':tile.y===11?'hill':'plain';
-      delete tile.deposit;
+      editTile(g,{x:tile.x,y:tile.y,terrain:tile.y===17?'river':tile.y===11?'hill':'plain',deposit:null});
     }
   }
-  for(const tile of g.state.world.tiles)if(Math.abs(tile.x-19)<=3&&Math.abs(tile.y-22)<=3){tile.terrain='plain';delete tile.deposit;}
+  for(const {x,y} of g.state.world.tiles)if(Math.abs(x-19)<=3&&Math.abs(y-22)<=3)editTile(g,{x,y,terrain:'plain',deposit:null});
+  g.state.events=[];
   const towns=[];
   for(const [owner,x,name] of [[root,12,'青岚工业城'],[operator,19,'云岫枢纽'],[root,26,'东洲港']]){
     const c=g.city(owner,g.found(owner,{name,x,y:14,sourceCityId:towns[0]?.id}));
@@ -127,7 +127,7 @@ function prepare(g,root,rival,check){
   g.state.seasons.endAt=g.now()+(check?17000:120000);
   assert.ok(g.state.living.active);
 }
-async function inspect(url){
+async function inspect(url,version){
   const {chromium}=await import('playwright-core');
   const browser=await chromium.launch({channel:'chrome'});
   const errors=[];
@@ -152,7 +152,7 @@ async function inspect(url){
     await click('#auth-submit');
     await page.locator('#current-city strong').waitFor();
     if(await page.locator('[data-trail-stop]').isVisible())await click('[data-trail-stop]');
-    assert.equal((await state()).version,'3.0.0');
+    assert.equal((await state()).version,version);
     await click('[data-tab=atlas]');
     await page.locator('[data-living-deliver=goods]').waitFor();
     await snap('living');
@@ -234,6 +234,8 @@ async function inspect(url){
 try{
   if(bundled)execFileSync('/usr/bin/unzip',['-q',join(here,'Squarelands-Web.zip'),'-d',dir]);
   const {Game,createState}=await import(pathToFileURL(join(rootDir,'server/game.js')));
+  const {editTile}=await import(pathToFileURL(join(rootDir,'server/admin-tools.js')));
+  const {VERSION}=await import(pathToFileURL(join(rootDir,'shared/release.js')));
   const initial=await start();
   const created=await fetch(initial+'/api/register',{method:'POST',body:JSON.stringify({username:'SouthBay',password})});
   assert.equal(created.status,200);
@@ -243,13 +245,13 @@ try{
     const root=db.prepare("SELECT id,username,role FROM users WHERE role='root'").get();
     const g=new Game(createState(240));
     const rival=db.prepare("SELECT id,username,role FROM users WHERE username='SouthBay'").get();
-    prepare(g,root,rival,check);
+    prepare(g,root,rival,check,editTile);
     db.prepare('UPDATE saves SET state=? WHERE id=1').run(JSON.stringify(g.state));
   }finally{db.close();}
   const url=await start();
-  if(check)await inspect(url);
+  if(check)await inspect(url,VERSION);
   else{
-    console.log(`\n方域 3.0.0 · 独立试玩世界 · 每周期 8 秒\n\n  网页    ${url}\n  账号    root 和 SouthBay（同一临时密码）\n  密码    ${password}\n\n「世界」接展会订单、投资、认购债券，首季约两分钟后结算。\n「联盟」续建水坝、审议自由贸易提案、参与招标。\n「军团 → 联盟战争」签署协议，授权并派遣青岚卫队。可用另一浏览器登录 SouthBay 参战。\n仅本机可访问。按 Control + C 停服并丢弃试玩进度，下次重新开局。\n`);
+    console.log(`\n方域 ${VERSION} · 独立试玩世界 · 每周期 8 秒\n\n  网页    ${url}\n  账号    root 和 SouthBay（同一临时密码）\n  密码    ${password}\n\n「世界」接展会订单、投资、认购债券，首季约两分钟后结算。\n「联盟」续建水坝、审议自由贸易提案、参与招标。\n「军团 → 联盟战争」签署协议，授权并派遣青岚卫队。可用另一浏览器登录 SouthBay 参战。\n仅本机可访问。按 Control + C 停服并丢弃试玩进度，下次重新开局。\n`);
     execFile('/usr/bin/open',[url],e=>{if(e)console.log('请手动打开上方网址。');});
     await once(child,'exit');
   }

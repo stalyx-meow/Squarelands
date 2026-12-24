@@ -1,10 +1,12 @@
 import { PRICES, RESOURCES, RULES } from '../shared/config.js';
 import { shopTarget } from './shop.js';
 import { priceCents } from '../shared/money.js';
+import { generatorOf } from './world.js';
 export const SCHEMA_VERSION=2;
 export function migrateState(state) {
   if((state.schemaVersion??1)>SCHEMA_VERSION)throw new Error('存档版本高于服务端版本，请升级服务端');
   const legacy=!state.schemaVersion||state.schemaVersion<2;
+  state.world.generatorVersion=generatorOf(state.world);
   state.world.minX??=0;state.world.minY??=0;state.world.revision??=1;
   state.messages??=[];state.pendingActions??=[];state.infiltrations??=[];state.rails??={};state.alliances??=[];state.profiles??={};
   if(!state.transportRulesVersion){const t=state.settings?.transport;if(t){for(const [key,old,value] of [['railBaseSeconds',3,2],['railSeconds',.25,.12],['railFeeMultiplier',.8,.2],['airBaseSeconds',2,7],['airSeconds',.1,.02],['airFeeMultiplier',2,.04]])if(t[key]===old)t[key]=value;}state.transportRulesVersion=1;}

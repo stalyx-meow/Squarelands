@@ -2,6 +2,7 @@ import { BUILDINGS } from '/shared/config.js';
 import { adjacency, productionProfile, siteIndex, SPECIALIZATIONS, TRANSITION } from '/shared/industry.js';
 import { layoutDelta } from '/shared/planning.js';
 import { buildingDefinition } from '/shared/building-stats.js';
+import { terrainFactor } from '/shared/geography.js';
 
 const art=(type,size=52)=>`<canvas width="64" height="64" style="width:${size}px;height:${size}px" data-art="${type}" aria-hidden="true"></canvas>`;
 const name=(key,t)=>t(...(SPECIALIZATIONS[key]?.name||['综合城市','Generalist']));
@@ -27,6 +28,13 @@ export function buildingInfo(state,city,b,t,productionText,preview=false,sites=s
   if (base.military && !state.military.enabled) return t('和平世界 · 已停用，不消耗人力和物资','Peaceful mode · Idle, no labor or supplies used');
   const known=state.research.known;
   const profile=productionProfile(city,b,base,known,sites,city.scienceCycles>0);
+  const factor=terrainFactor(state,b.x,b.y,b.type,base);
+  if(factor!==1){
+    profile.def={...profile.def,input:{...profile.def.input},output:{...profile.def.output}};
+    for(const key of Object.keys(profile.def.input))profile.def.input[key]*=factor;
+    for(const key of Object.keys(profile.def.output))profile.def.output[key]*=factor;
+    profile.def.power*=factor;
+  }
   let extra;
   if(preview){
     const next=new Map(sites).set(`${b.x},${b.y}`,b);

@@ -46,6 +46,7 @@ export function installEmpire(ui){
    const cost=next && Object.entries(next.cost).map(([k,n])=>name(RESOURCES[k][0])+' × '+n).join(' · ');
    node.dataset.noI18n='';
    node.innerHTML=`<h3 class="spaced">${t('铁路与地块','Railway & territory')}</h3>
+    ${claim.readyAt?'':`<button class="outline full spaced" id="tile-rail-plan">${t('连续铺设、升级或拆除铁路','Lay, upgrade or remove a rail line')} →</button>`}
     ${track?`<p>Lv.${level} · ${t(...TRACK[level].name)} · ${t('并行列车','Train slots')} × ${level}</p>
       ${next?`<button class="outline full spaced" id="tile-rail-upgrade" ${locked?'disabled':''}>${t('升级为','Upgrade to')} ${t(...next.name)}</button>
         <p class="muted">${locked?t('请先研究交通科技 · ','Research transport first · '):''}${cost}</p>`:''}
@@ -54,6 +55,7 @@ export function installEmpire(ui){
     ${x!==claim.x||y!==claim.y?`<button class="outline full spaced" id="tile-transfer">${t('转让给交界自有城池','Transfer to bordering owned city')}</button><button class="outline danger full spaced" id="tile-abandon">${t('放弃地块','Abandon tile')}</button>`:''}`;
    panel.append(node);
    const tile={cityId:claim.id,x,y};
+   $('#tile-rail-plan')?.addEventListener('click',()=>ui.openRailPlan(claim.id,x,y,!!track && !!next));
    $('#tile-rail-upgrade')?.addEventListener('click',()=>act('railUpgrade',{...tile,level:level+1}));
    $('#tile-rail-manage')?.addEventListener('click',()=>ui.openRail(claim.id));
    $('#rail-action').onclick=()=>{

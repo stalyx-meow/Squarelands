@@ -4,7 +4,8 @@ import { releaseResearchCity } from './research.js';
 import { tradeShop } from './shop.js';
 import { cancelOrder } from './market.js';
 import { storageGroup, occupied } from '../shared/storage.js';
-import { dispatchCargo, inboundAmount } from './cargo.js';
+import { dispatchCargo, inboundAmount, previewDispatch, commitDispatch } from './cargo.js';
+import { botLoadLimit, freightReserve, needsRestock } from './bot-rail.js';
 import { randomUUID } from 'node:crypto';
 import {allianceOf} from '../shared/politics.js';
 import { expandWorld } from './world.js';
@@ -34,7 +35,7 @@ export function featureAction(game,user,action,p){
   const actions=['unlock','threshold','autoSupply','convertFarm','sellCity','buyCity','cancelPending','constructionReserve','transportReserve','supplyThreshold','transferRule','removeTransferRule','dispatchPolicy'];if(!actions.includes(action))return false;
   if(action==='buyCity'){
     const target=game.state.cities.find(c=>c.id===p.targetId),buyer=game.city(user,p.cityId);game.ready(buyer);
-    if(!target||target.owner===user.id||!target.salePrice)fail('城池不在出售中');if(p.expectedPrice!==undefined&&p.expectedPrice!==target.salePrice)fail('售价已变更，请重新确认');if(game.state.cities.filter(c=>c.owner===user.id).length>=game.config.rules.maxCities)fail('城池数量已达到服务器上限');
+    if(!target||target.owner===user.id||!target.salePrice)fail('城池不在出售中');if(p.expectedPrice!==undefined&&p.expectedPrice!==target.salePrice)fail('售价已变更，请重新确认');if(game.state.cities.filter(c=>c.owner===user.id).length>=game.cityLimit(user.id))fail('城池数量已达到服务器上限');
     assertMilitaryCityFree(game,target);
     if(game.commitments(target))fail('请先结清联盟工程、战争或金融合约 / Settle alliance, war or financial obligations first');
     if(target.readyAt||target.upgradeAt||target.buildings.some(b=>b.readyAt))fail('施工中的城池暂不能收购');
@@ -166,12 +167,51 @@ export function requestSupply(game, c, cost, now = game.now(), manual = false) {
   }
   return sent;
 }
+// Independent factions pay for internal freight from the same city budget as
+// their rail schedules and purchases. Only a smelter can share excess iron,
+// so founding stock is never pulled away from the next city upgrade.
+function restockFaction(game,to,bot,now) {
+  if(!game.state.bots.enabled || bot.paused || !to.autoSupply || now<to.nextRestock) return;
+  const keys=['water','food','goods','vegetables','clothing','meatProducts','wood','stone','iron','coal']
+    .filter(k=>needsRestock(game,to,k,supplyLimit(game,to,k)));
+  if(!keys.length)return;
+  const distance=c=>Math.abs(c.x-to.x)+Math.abs(c.y-to.y);
+  const donors=game.state.cities.filter(c=>c.owner===to.owner && c!==to && !c.readyAt && bot.plans[c.id]);
+  for(const from of donors.sort((a,b)=>distance(a)-distance(b))){
+    const task=bot.plans[from.id],reserve=freightReserve(game,from,task,now);
+    if(from.stock.money<=reserve) continue;
+    let space=game.transportAvailable(from)*game.config.economy.unitsPerWorker;
+    const cargo={},assigned={};
+    for(const k of keys){
+      if((k==='iron'||k==='coal')&&!from.buildings.some(b=>!b.readyAt&&game.definition(b).output[k]))continue;
+      const group=storageGroup(k);
+      const n=Math.floor(Math.min(space,game.config.trade.maxAmount,game.room(to,k)-(assigned[group]||0),botLoadLimit(game,from,to,k,true)));
+      if(n<1)continue;
+      cargo[k]=n;
+      assigned[group]=(assigned[group]||0)+n;
+      space-=n;
+    }
+    if(!Object.keys(cargo).length)continue;
+    let prepared;
+    try {prepared=previewDispatch(game,from,to,cargo,reserve);} catch {continue;}
+    const trip=commitDispatch(game,from,to,cargo,now,'transfer',prepared);
+    task.spent=Math.round((task.spent+trip.fee)*100)/100;
+    to.nextRestock=now+game.config.rules.cycleSeconds*1000;
+    break;
+  }
+}
 export function tickFeatures(game,now,dt){
   // A player already paid to bring these supplies here. Execute their queued action
   // before auto-selling them or spending the newly arrived funds on another trip.
   for(const pending of [...game.state.pendingActions]){
     const c=game.state.cities.find(c=>c.id===pending.cityId);if(!c||c.owner!==pending.user.id){game.state.pendingActions=game.state.pendingActions.filter(p=>p.id!==pending.id);continue;}
-    if(pending.cost&&Object.entries(pending.cost).some(([k,v])=>c.stock[k]<v)){requestSupply(game,c,pending.cost,now,true);continue;}
+    if(pending.action==='plan'){
+      // Wait only for the approved deliveries, then recheck the whole draft
+      // once. Local production or consumption must not change the agreement.
+      if(game.state.shipments.some(s=>s.status==='transit'&&s.to===c.id&&pending.deliveryIds?.includes(s.id)))continue;
+    }else if(pending.cost&&Object.entries(pending.cost).some(([k,v])=>c.stock[k]<v)){
+      requestSupply(game,c,pending.cost,now,true);continue;
+    }
     if(!pending.cost&&game.state.shipments.some(s=>s.to===c.id&&s.status==='transit'))continue;
     game.state.pendingActions=game.state.pendingActions.filter(p=>p.id!==pending.id);
     const snapshot=structuredClone(game.state);try{game.coreAction(pending.user,pending.action,pending.params);game.log(`${c.name}：调配完成，已执行等待中的操作`,c.owner);}catch(error){game.state=snapshot;game.log(`${c.name}：等待操作已取消：${error.message}`,c.owner);}
@@ -202,10 +242,14 @@ export function tickFeatures(game,now,dt){
     }
   }
   for(const c of game.state.cities.filter(c=>!c.readyAt)){
-    const targets=Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(game,c,k)]).filter(([k,value])=>value!==null&&c.stock[k]<value));
-    requestSupply(game,c,targets,now);
+    const bot=game.state.bots?.factions?.[c.owner];
+    if(bot)restockFaction(game,c,bot,now);
+    else {
+      const targets=Object.fromEntries(Object.keys(c.stock).map(k=>[k,supplyLimit(game,c,k)]).filter(([k,value])=>value!==null&&c.stock[k]<value));
+      requestSupply(game,c,targets,now);
+    }
     // The faction's trade switch also governs automatic sales to the shop.
-    if (game.state.bots?.factions?.[c.owner]?.trade === false) continue;
+    if (bot?.trade === false) continue;
     for (const resource of Object.keys(game.config.prices)) {
       const limit = saleLimit(game,c,resource);
       if (limit===null || occupied(c.stock,resource)>game.capacity(c,resource)) continue;

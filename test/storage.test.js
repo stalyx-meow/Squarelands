@@ -9,7 +9,7 @@ const player={id:'p',username:'Player',role:'player'};
 const building=(type,level=1)=>({id:type,type,level,x:4,y:4});
 function setup() {
   const game=new Game(createState(22));
-  for (const tile of game.state.world.tiles) tile.terrain='plain';
+  for (const tile of game.state.world.tiles) {tile.terrain='plain';delete tile.biome;}
   game.tick();
   const city=game.city(player,game.found(player,{x:5,y:5,name:'River'}));
   city.readyAt=null;

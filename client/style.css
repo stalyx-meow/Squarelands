@@ -133,7 +133,7 @@ canvas {image-rendering:pixelated;display:block}
 .error-toast {background:#892f29}
 #tile-panel {width:307px;padding:10px 14px 19px}
 #close-tile {position:absolute;top:14px;right:14px}
-.tile-preview {overflow:hidden;border-radius:6px;margin-inline:-4px}
+.tile-preview {overflow:hidden;border-radius:6px}
 .tile-preview canvas {width:100%;height:auto}
 .tile-coord {position:absolute;top:19px;left:20px;color:white;background:#182b42df;border-radius:4px;padding:3px 8px;font-size:13px}
 .tile-title,.detail-row {display:flex;align-items:center;justify-content:space-between;gap:9px;overflow-wrap:anywhere}

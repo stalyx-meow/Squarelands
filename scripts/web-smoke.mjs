@@ -1,4 +1,7 @@
 import { checkLicenses } from './license-smoke.mjs';
+import { checkSaves } from './saves-smoke.mjs';
+import { checkBotLimits } from './bot-limits-smoke.mjs';
+import { checkPlanSupply } from './plan-supply-smoke.mjs';
 import { checkRail } from './rail-smoke.mjs';
 import { checkMilitary } from './military-smoke.mjs';
 import { checkIndustry } from './industry-smoke.mjs';
@@ -252,6 +255,9 @@ try {
   await checkLicenses(browser,url,'temporary-web-test-password');
   await checkRail(browser,url,'temporary-web-test-password');
   await checkMilitary(browser,url,'temporary-web-test-password');
+  await checkPlanSupply(browser,url,'temporary-web-test-password');
+  await checkBotLimits(browser,url,'temporary-web-test-password');
+  await checkSaves(browser,url,'temporary-web-test-password');
   console.log('网页冒烟测试通过（桌面和手机尺寸）');
 } finally {
   await browser?.close();

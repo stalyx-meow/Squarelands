@@ -21,7 +21,8 @@ test('HTTP authentication, access control, persistence and transactional rollbac
   assert.equal((await request('/api/admin',{op:'pause',value:true},player.cookie)).status,400);
   const root=await request('/api/login',{username:'root',password:'test-only-root-password'});assert.equal(root.status,200);
   const view=(await request('/api/state',undefined,player.cookie)).body;
-  const tile=view.world.tiles.find(t=>t.terrain==='plain'&&t.x>3&&t.y>3);
+  const tile=view.world.tiles.find((t,i)=>['plain','hill','plateau'].includes(t.terrain)&&t.x>3&&t.y>3&&
+    !['river','lake','ocean'].includes(view.world.tiles[i-1].terrain));
   const founded=await request('/api/action',{action:'found',x:tile.x,y:tile.y,name:'持久城'},player.cookie);assert.equal(founded.status,200);
   await stop();
   const db=new DatabaseSync(join(directory,'game.sqlite'));const saved=JSON.parse(db.prepare('SELECT state FROM saves WHERE id=1').get().state);saved.cities[0].readyAt=null;saved.cities[0].stock.money=0;db.prepare('UPDATE saves SET state=? WHERE id=1').run(JSON.stringify(saved));db.close();

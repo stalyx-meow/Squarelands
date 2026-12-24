@@ -43,27 +43,47 @@ export function siteValue(c,type,tile) {
 
 export function industrialBuildings(game,c,f,plots) {
   const focus=focusOf(game,f,c), known=techIds(game,f.id);
+  const deferServices=!f.trade && game.cityLimit(f.id)>1 && !game.state.cities.some(city=>city.owner===f.id && city!==c && !city.readyAt);
   const deposits=plots.map(t=>t.deposit).filter(k=>k && k!=='oil');
   const options=['lumber','quarry'];
-  // A closed economy cannot sell its early exports to fund expansion.
-  // Get its construction materials flowing before spending the upgrade fund.
-  if (!f.trade && c.level<3 && c.level<game.config.rules.maxCityLevel) return options;
-  if (f.profile==='farming' || !f.trade) options.push('ranch','foodworks');
+  // Staple food and clothing must be sustainable before the starter stocks
+  // run out. Waiting for level three can leave a closed city with no tax base.
+  if (!f.trade || f.profile==='farming' || c.level>=2 && (f.profile==='peaceful' || f.expand)) {
+    options.push('ranch','foodworks','textile');
+  }
+  // Another city can fuel a furnace that has no local coal deposit.
+  if (!f.trade && deposits.includes('coal') && !has(c,'coal')) {
+    const network=game.state.cities.filter(city=>city.owner===f.id);
+    if (has(c,'blastFurnace') || network.some(city=>has(city,'blastFurnace')) && !network.some(city=>has(city,'coal')))
+      options.unshift('coal');
+  }
+  if (!f.trade && c.level<3 && c.level<game.config.rules.maxCityLevel) return [...new Set(options)];
   if (!f.trade && c.level>=2) {
     options.push('iron');
     if (has(c,'iron')) options.push('blastFurnace');
   }
-  if (f.profile==='peaceful') options.push('park');
-  if (c===capital(game,f) && (c.level>=3 || f.profile==='science' && c.level>=2)) options.push('school','laboratory');
+  // A closed expansion faction must fund its next colony before comfort and
+  // research buildings. These facilities remain available after the network
+  // has two viable cities, or immediately for a trading faction.
+  if (f.profile==='peaceful' && !deferServices) options.push('park');
+  if (!deferServices && c===capital(game,f) && (c.level>=3 || f.profile==='science' && c.level>=2)) options.push('school','laboratory');
   options.push('textile');
   if (c.level>=3) {
     for (const type of focus.works) {
+      if (deferServices && ['park','hospital'].includes(type)) continue;
       if (REQUIRED_TECH[type] && !known.includes(REQUIRED_TECH[type])) continue;
       if (type==='blastFurnace' && !has(c,'iron') || type==='copperSmelter' && !has(c,'copper')) continue;
+      // Airports require a real fuel chain. Building one without a tank
+      // creates an expensive decorative facility that can never dispatch.
+      if (type==='airport') {
+        if (!f.trade) continue;
+        if (game.capacity(c,'fuel')<game.config.transport.airFuel*2) { options.push('fuelTank'); continue; }
+      }
       options.push(type);
     }
     if (focus.direction==='mining') options.push(...deposits);
-    options.push('park','ranch','foodworks');
+    if (!deferServices) options.push('park');
+    options.push('ranch','foodworks');
   } else if (f.profile==='mining') options.push(...deposits);
   return [...new Set(options)];
 }
@@ -91,6 +111,10 @@ export function researchPlan(game,c,f,budget) {
 // is full, even if the faction could afford to run the factory indefinitely.
 export function industrialSupply(game,c,f,budget) {
   if (!f.trade || c.powerBalance?.shortfall>0) return;
+  if (has(c,'airport') && has(c,'fuelTank') && c.stock.fuel < game.config.transport.airFuel*2) {
+    const fuel=materialOrder(game,c,f,{fuel:2*game.config.transport.airFuel},budget,'inputs');
+    if (fuel) return fuel;
+  }
   if (c.specialization==='science' && has(c,'school') && !c.stock.chips) {
     const chip=materialOrder(game,c,f,{chips:1},budget,'inputs');
     if (chip) return chip;

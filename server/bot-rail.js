@@ -7,23 +7,58 @@ const station = city => city.buildings.find(b => b.type === 'station' && !b.read
 const distance = (a,b) => Math.abs(a.x-b.x) + Math.abs(a.y-b.y);
 const buffers = {water:40,food:36,goods:24,vegetables:24,clothing:16,meatProducts:12,
   wood:100,stone:100,iron:40,coal:20,steel:12,machinery:6,copper:12};
+const upgradeIron = (game,c) => c.level<game.config.rules.maxCityLevel ? game.cityCost(c.level).iron : 0;
+const inputs = (game,c,k) => c.buildings.reduce((n,b) => b.readyAt || !game.activeBuilding(b) ? n :
+  n + (game.definition(b).input[k] || 0) * b.level,0);
+
+// The default warehouse threshold alone is not a reason to ship coal to
+// every new colony. Count only completed consumers, including power plants.
+export function needsRestock(game,c,k,threshold) {
+  if (threshold===null) return false;
+  const industrial = k==='coal' || k==='iron' ? inputs(game,c,k) : 0;
+  if (k==='coal' && !industrial) return false;
+  const floor = Math.max(threshold,k==='iron'?upgradeIron(game,c):0,6*industrial);
+  return c.stock[k]<floor && c.stock[k]+inboundAmount(game,c,k)<floor;
+}
 
 function stockTarget(game,c,k) {
   const domestic = c.population * (game.config.needs[k] || 0);
-  const industrial = c.buildings.reduce((n,b) => b.readyAt || !game.activeBuilding(b) ? n :
-    n + (game.definition(b).input[k] || 0) * b.level,0);
+  const industrial = inputs(game,c,k);
   const threshold = Object.hasOwn(c.supplyThresholds,k) ? c.supplyThresholds[k] : game.capacity(c,k)*game.config.automation.supplyRatio;
-  return Math.ceil(Math.max(buffers[k],threshold || 0,6 * (domestic + industrial)));
+  let target=Math.ceil(Math.max(buffers[k],threshold || 0,6 * (domestic + industrial)));
+  // Iron is also a city-development input. The generic 40-unit logistics
+  // buffer is below the real 3→4 and 4→5 upgrade costs, so reserve the next
+  // upgrade amount before treating the remainder as exportable.
+  if (k==='iron') target=Math.max(target,upgradeIron(game,c));
+  return target;
 }
 
 // Recheck every departure. The destination's target is also the stock it must
 // keep before exporting, so two routes cannot simply shuttle a load back.
-export function botLoadLimit(game,from,to,k) {
+export function botLoadLimit(game,from,to,k,automatic=false) {
   if (!Object.hasOwn(buffers,k) || from.salePrice || to.salePrice ||
+      k==='coal' && !inputs(game,to,k) ||
       game.state.contracts.some(ct=>ct.seller===from.id && ct.resource===k && ct.status==='active')) return 0;
   const spare = from.stock[k] - stockTarget(game,from,k);
-  const missing = stockTarget(game,to,k) - to.stock[k] - inboundAmount(game,to,k);
-  return Math.max(0,Math.floor(Math.min(spare,missing)));
+  const target = stockTarget(game,to,k);
+  const projected = to.stock[k] + inboundAmount(game,to,k);
+  const missing = target - projected;
+  // Leave a gap between reordering and the desired stock. Otherwise ordinary
+  // consumption can trigger another truck every simulation step.
+  const strategic = k==='iron' && projected<upgradeIron(game,to);
+  if (automatic && (!strategic && missing<target/2 || spare<Math.min(strategic?1:8,missing))) return 0;
+  // Stock can be fractional, but freight moves whole units. Round up a final
+  // upgrade shortfall while always rounding down the donor's spare stock.
+  return Math.max(0,Math.floor(Math.min(spare,strategic?Math.ceil(missing):missing)));
+}
+
+export function freightReserve(game,from,task,now) {
+  if (!task) return 0;
+  if (now>=task.periodAt+game.config.rules.cycleSeconds*1000) {
+    task.spent=0;
+    task.periodAt=now;
+  }
+  return Math.max(task.reserve,from.stock.money-(task.limit-task.spent));
 }
 
 // Prefer built track to new work. Link cities in a stable direction so both
@@ -98,12 +133,18 @@ export function railPlan(game,f,city) {
       if (line) return line;
       continue;
     }
-    const {x,y} = path[i], id = claims[key(path[i])];
-    if (id===city.id) return lay(path[i]);
-    if (!id && claims[key(path[i-1])]===city.id &&
-        Object.values(claims).filter(v=>v===city.id).length < (2*city.level+1)**2) {
-      const {unlockMoney,unlockWood,unlockStone} = game.config.territory;
-      return {action:'unlock',params:{x,y},goal:'railLand',materials:{money:unlockMoney,wood:unlockWood,stone:unlockStone}};
+    // A common route can cross an irregular border several times. Looking
+    // only at the first gap can leave both cities waiting for each other.
+    for (let j=i;j<path.length;j++) {
+      const point=path[j], id=claims[key(point)];
+      if (rails[key(point)]) continue;
+      if (id===city.id) return lay(point);
+      if (!own) break;
+      if (!id && claims[key(path[j-1])]===city.id &&
+          Object.values(claims).filter(v=>v===city.id).length < (2*city.level+1)**2) {
+        const {unlockMoney,unlockWood,unlockStone} = game.config.territory;
+        return {action:'unlock',params:point,goal:'railLand',materials:{money:unlockMoney,wood:unlockWood,stone:unlockStone}};
+      }
     }
   }
 }

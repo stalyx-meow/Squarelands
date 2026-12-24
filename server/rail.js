@@ -3,7 +3,7 @@ import { RESOURCES } from '../shared/config.js';
 import { storageGroup } from '../shared/storage.js';
 import { TRACK, trackCost, MAX_RAIL_ITEMS, MAX_RAIL_FEE, MIN_INTERVAL, MAX_INTERVAL } from '../shared/rail.js';
 import { commitDispatch, previewDispatch } from './cargo.js';
-import { botLoadLimit } from './bot-rail.js';
+import { botLoadLimit, freightReserve } from './bot-rail.js';
 import { techIds } from './research.js';
 import { allianceOf, treaty } from '../shared/politics.js';
 
@@ -224,11 +224,7 @@ export function tickRail(game, now) {
     line.nextAt += (Math.floor((now-line.nextAt)/interval)+1)*interval;
     const bot = state.bots?.factions[line.owner], task = bot?.plans[from.id];
     if (bot && (!state.bots.enabled || bot.paused || bot.trade===false || !task)) continue;
-    if (task && now >= task.periodAt + game.config.rules.cycleSeconds*1000) {
-      task.spent = 0;
-      task.periodAt = now;
-    }
-    const reserve = task ? Math.max(task.reserve, from.stock.money-(task.limit-task.spent)) : 0;
+    const reserve = freightReserve(game,from,task,now);
     const cargo = loadManifest(game,line,from,to,bot?.trade);
     const amount = Object.values(cargo).reduce((a,b)=>a+b,0);
     if (amount < line.minLoad) { line.last = {at:now,status:'low',amount}; continue; }

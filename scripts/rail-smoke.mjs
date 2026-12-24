@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 export async function checkRail(browser,url,password) {
   const host=await browser.newContext();
   const a=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});
-  const b=await browser.newPage({viewport:{width:390,height:844},locale:'en-US'});
+  const b=await browser.newPage({viewport:{width:390,height:844},locale:'en-US',hasTouch:true});
   const errors=[];
   for(const page of [a,b]) {
     page.on('pageerror',err=>errors.push(err.message));
@@ -30,6 +30,7 @@ export async function checkRail(browser,url,password) {
       click(page,selector)
     ]);
     assert.ok(res.ok(),await res.text());
+    return (await res.json()).result;
   }
   async function until(page,description,test) {
     const end=Date.now()+14000;
@@ -50,6 +51,94 @@ export async function checkRail(browser,url,password) {
       await page.screenshot({path:join(dir,name+'.png'),animations:'disabled',style:'#toasts { visibility:hidden }'});
     }
   }
+  // Use the row through the wind turbine so the removal test covers both
+  // layers. Each pass must keep the tool active and clear the previous draft.
+  async function checkRailTools(page,cityId,mobile) {
+    await post(host,'admin',{op:'grant',cityId,resource:'steel',amount:3});
+    await page.goto(url);
+    await click(page,'#open-planning');
+    await click(page,'[data-tool=rail]');
+    const initial=await state(page);
+    const city=initial.cities.find(c=>c.id===cityId);
+    const turbine=city.buildings.find(b=>b.type==='wind');
+    const row=[-1,0,1].map(dx=>`${city.x+dx},${city.y+1}`);
+    const grades=s=>row.map(key=>s.rails[key] ? s.rails[key].level||1 : 0);
+    assert.deepEqual(grades(initial),[0,0,0]);
+    // Playwright exposes single taps directly. Use Chrome touch events for drags.
+    const touch=mobile && await page.context().newCDPSession(page);
+    async function commit(button,removal=false) {
+      const result=await send(page,removal?'#plan-remove-confirm':'#plan-confirm','plan');
+      await page.locator('#plan-estimate :is(.plan-total,.plan-removal)').waitFor({state:'hidden'});
+      await show(page,'#planning-panel [data-cmd=undo]:disabled');
+      await show(page,'#plan-confirm:disabled');
+      await show(page,`${button}[aria-pressed=true]`);
+      return result;
+    }
+    for (const [mode,level] of [['rail',1],['railUpgrade',2],['removeRail',0]]) {
+      const button=`[data-rail-mode=${mode}]`;
+      await click(page,button);
+      await click(page,'#center-map');
+      // Center map uses the area between the HUD, planning sheet and nav.
+      const sheet=await page.locator('#planning-panel').boundingBox();
+      const hud=await page.locator('.hud').boundingBox();
+      const nav=await page.locator('#nav').boundingBox();
+      const x=(mobile?page.viewportSize().width:sheet.x)/2;
+      const y=(hud.y+hud.height+(mobile?sheet.y:nav.y))/2+50;
+      if(level===1) {
+        // First lay one tile, then draw across it without paying twice or upgrading it.
+        if(mobile)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+        await show(page,'#plan-confirm:enabled');
+        await click(page,'#planning-panel [data-cmd=undo]');
+        await show(page,'#plan-confirm:disabled');
+        await click(page,'#planning-panel [data-cmd=redo]');
+        assert.equal((await commit(button)).count,1);
+        assert.deepEqual(grades(await state(page)),[0,1,0]);
+      }
+      if(touch) {
+        await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x-50,y}]});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+50,y}]});
+        await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } else {
+        await page.mouse.move(x-50,y);
+        await page.mouse.down();
+        await page.mouse.move(x+50,y,{steps:5});
+        await page.mouse.up();
+      }
+      await show(page,'#plan-confirm:enabled');
+      await inspect(page,`rail-${mode}-${mobile?'mobile':'desktop'}`,'#planning-panel');
+      if (!level) {
+        await click(page,'#plan-confirm');
+        await show(page,'#plan-remove-confirm');
+        assert.deepEqual(grades(await state(page)),[2,2,2]);
+        await click(page,'#plan-remove-cancel');
+        await closed(page);
+        await click(page,'#plan-confirm');
+      }
+      const result=await commit(button,!level);
+      assert.equal(result.count,level===1?2:3);
+      if (level===1) assert.deepEqual(result.cost,{money:40,iron:4,stone:6});
+      if (level===2) assert.deepEqual(result.cost,{money:54,steel:3});
+      if (!level) assert.equal(result.removal.buildings,0);
+      const after=await state(page);
+      assert.deepEqual(grades(after),[level,level,level]);
+      assert.ok(after.cities.find(c=>c.id===cityId).buildings.some(b=>b.id===turbine.id));
+      // Tile details should open the right city and mode without selecting
+      // or modifying a tile. A fresh draft cannot accidentally repeat work.
+      if(level===1 || level===0){
+        await click(page,'#planning-panel [data-cmd=close]');
+        await click(page,'#center-map');
+        const centerX=page.viewportSize().width/2;
+        const rowY=(hud.y+hud.height+nav.y)/2+50;
+        if(mobile)await page.touchscreen.tap(centerX,rowY);else await page.mouse.click(centerX,rowY);
+        await click(page,'#tile-rail-plan');
+        await show(page,`[data-rail-mode=${level?'railUpgrade':'rail'}][aria-pressed=true]`);
+        await show(page,'#plan-confirm:disabled');
+        assert.equal(await page.locator('#planning-panel header strong').innerText(),city.name);
+      }
+    }
+    if(touch)await touch.detach();
+    await click(page,'#planning-panel [data-cmd=close]');
+  }
   try {
     await post(host,'login',{username:'root',password});
     await post(host,'admin',{op:'settings',values:{'rules.foundingSeconds':1,'rules.tickSeconds':1,'rules.cycleSeconds':30}});
@@ -57,9 +146,10 @@ export async function checkRail(browser,url,password) {
     await post(a,'register',{username:'江海货运',password:'temporary-rail-test'});
     await post(b,'register',{username:'WestRail',password:'temporary-rail-test'});
     const {world,claims,cities}=await state(a);
-    const point=world.tiles.find(({x,y})=>x>world.minX && x+7<world.minX+world.width && y>world.minY && y+1<world.minY+world.height &&
+    // Allow room to center all three cities at either screen width.
+    const point=world.tiles.find(({x,y})=>x>=world.minX+11 && x+11<world.minX+world.width && y>=world.minY+8 && y+8<world.minY+world.height &&
       cities.every(c=>Math.abs(c.y-y)>2 || c.x<x-2 || c.x>x+8) &&
-      [0,3,6].every(dx=>!claims[`${x+dx},${y+1}`] && [-1,0,1].every(i=>!claims[`${x+dx+i},${y}`])));
+      [0,3,6].every(dx=>[-1,0,1].every(i=>!claims[`${x+dx+i},${y}`] && !claims[`${x+dx+i},${y+1}`])));
     assert.ok(point,'No free three-city corridor');
     const {x,y}=point;
     for (const dx of [0,3,6]) await post(host,'admin',{op:'tile',terrain:'plain',x:x+dx,y});
@@ -163,6 +253,10 @@ export async function checkRail(browser,url,password) {
     assert.equal(final.railway.schedules.length,0);
     assert.ok(final.shipments.some(v=>v.lineId&&v.mode==='road'&&v.serviceFee===0));
     assert.ok(final.shipments.every(v=>!v.lineId||v.received===v.amount));
+    await a.setViewportSize({width:1440,height:900});
+    await checkRailTools(a,origin,false);
+    await checkRailTools(b,hub,true);
+    console.log('铁路规划联测通过（连续铺轨、升级、拆除复核与同格建筑保留）');
     assert.deepEqual(errors,[]);
     console.log('2.4 铁路双账号联测通过（双轨、跨境许可、收费换乘、按优先级装载、暂停恢复、撤权回退与到货）');
   } finally {

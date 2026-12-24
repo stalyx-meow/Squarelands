@@ -196,19 +196,23 @@ test('AI uses construction, normal market escrow and settlement rules; retiremen
   assert.equal(g.state.resettlements[id],undefined);
 });
 
-test('staggered scheduler limits work, saves deadlines, respects market and expansion permissions at 4x',()=>{
+test('staggered scheduler visits every faction past eight and respects permissions at 4x',()=>{
   const g = new Game(createState(101));
   world(g,true,false);
-  for (let i=0;i<8;i++) faction(g,{name:`测试${i}`,trade:false,expand:false,maxCities:2});
-  assert.throws(()=>faction(g,{name:'超过上限'}));
+  const ids=Array.from({length:13},(_,i)=>faction(g,{name:`测试${i}`,trade:false,expand:false,maxCities:null}));
+  assert.equal(g.view(root).bots.factions.length,ids.length);
+  assert.throws(()=>faction(g,{name:'测试12'}),/重复/);
   const start = g.now();
   tickBots(g,start+9000);
   assert.equal(g.state.cities.length,4);
   tickBots(g,start+10000);
   assert.equal(g.state.cities.length,8);
+  tickBots(g,start+11000);
+  tickBots(g,start+12000);
+  assert.deepEqual(new Set(g.state.cities.map(c=>c.owner)),new Set(ids));
   g.state.clock.scale = 4;
   advance(g,50);
-  assert.equal(g.state.cities.length,8);
+  assert.equal(g.state.cities.length,ids.length);
   assert.equal(g.state.offers.length,0);
   for (const c of g.state.cities) {
     assert.ok(c.buildings.length>=2);
@@ -219,4 +223,67 @@ test('staggered scheduler limits work, saves deadlines, respects market and expa
   const frozen = structuredClone(g.state.bots.factions);
   advance(g,30);
   assert.deepEqual(g.state.bots.factions,frozen);
+});
+
+test('AI city limits are optional and independent of the human setting, including after reload',()=>{
+  const g=new Game(createState(54));
+  world(g);
+  g.config.rules.maxCities=1;
+  const id=faction(g,{expand:true,maxCities:undefined});
+  const f=g.state.bots.factions[id];
+  assert.equal(f.maxCities,null);
+  const home=found(g,f),human=found(g,ana);
+  assert.throws(()=>found(g,ana,human),/上限/);
+  const before=home.stock.money;
+  found(g,f,home);
+  assert.equal(home.stock.money,before-g.config.rules.foundingCost.money);
+  for(const maxCities of [1,0,-1,1.2,'7',Number.MAX_SAFE_INTEGER+1]){
+    assert.throws(()=>g.action(root,'botEdit',{...f,maxCities}),/上限/);
+    assert.equal(f.maxCities,null);
+  }
+  g.action(root,'botEdit',{...f,maxCities:2});
+  assert.throws(()=>found(g,f,home),/上限/);
+  g.action(root,'botEdit',{...f,maxCities:10000});
+  const h=new Game(JSON.parse(JSON.stringify(g.state)));
+  const restored=h.state.bots.factions[id];
+  assert.equal(restored.maxCities,10000);
+  h.action(root,'botEdit',{...restored,maxCities:null});
+  assert.equal(h.view(root).bots.factions[0].maxCities,null);
+  found(h,restored,h.city(restored,home.id));
+  assert.equal(h.state.cities.filter(c=>c.owner===id).length,3);
+});
+
+test('AI can decide to expand past the player city limit but still respects its own cap',()=>{
+  const g=new Game(createState(54));
+  world(g);
+  g.config.rules.maxCities=1;
+  const id=faction(g,{expand:true,maxCities:1});
+  const f=g.state.bots.factions[id],c=found(g,f);
+  Object.assign(c,{level:3,population:200,specialization:'agriculture',basicSupply:1});
+  c.buildings=['wind','lumber','quarry','waterworks','farm'].map((type,i)=>({id:type,type,level:1,x:c.x+i%3-1,y:c.y+(i<3?-1:1)}));
+  const now=g.now(),later=now+60000;
+  f.nextAt=now;
+  f.plans[c.id]={periodAt:now,spent:0,reserve:250,buildAt:later,growAt:later,tradeAt:later};
+  tickBots(g,now);
+  assert.equal(g.state.cities.length,1);
+  g.action(root,'botEdit',{...f,maxCities:null});
+  tickBots(g,now+10000);
+  assert.equal(g.state.cities.length,2);
+  assert.equal(f.history[0].reason,'expand');
+});
+
+test('buying an existing city uses the same owner limit as founding one',()=>{
+  const g=new Game(createState(54));
+  world(g);
+  const seller=found(g,ana),sale=found(g,ana,seller),human=found(g,bob);
+  g.action(ana,'sellCity',{cityId:sale.id,price:100});
+  g.config.rules.maxCities=1;
+  const f=g.state.bots.factions[faction(g,{expand:true,maxCities:1})];
+  const home=found(g,f);
+  const buy=(buyer,city)=>g.action(buyer,'buyCity',{cityId:city.id,targetId:sale.id});
+  assert.throws(()=>buy(bob,human),/上限/);
+  assert.throws(()=>buy(f,home),/上限/);
+  g.action(root,'botEdit',{...f,maxCities:500});
+  buy(f,home);
+  assert.equal(sale.owner,f.id);
 });

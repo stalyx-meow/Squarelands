@@ -1,5 +1,5 @@
 import {relation} from './relations.js';
-import { colonySupply, growthPlan, materialOrder, tradeQuote } from './bot-growth.js';
+import { canExpand, colonySupply, growthPlan, infrastructurePlan, materialOrder, recoveryPlan, tradeQuote } from './bot-growth.js';
 import { railPlan } from './bot-rail.js';
 import { botMilitarySupply, militaryCityLocked } from './military.js';
 import { focuses, focusOf, industrialBuildings, industrialSupply, researchPlan, siteValue } from './bot-industry.js';
@@ -9,10 +9,14 @@ import { payment, priceCents } from '../shared/money.js';
 import { alliancePrice } from '../shared/politics.js';
 import { inboundAmount } from './cargo.js';
 import { shopCents } from './market.js';
+import { closeFactionOrders, purchaseNeeds, recallSale } from './bot-orders.js';
+import { terrainFactor } from '../shared/geography.js';
 
 // These players exist only in the simulation. No password, session or elevated role.
-const MAX_FACTIONS = 8;
+// Limit the work of one simulation step, not the number of factions. The
+// scheduler visits the oldest deadlines first, including overdue stewards.
 const MAX_DECISIONS = 4;
+const DECISION_INTERVAL = 10000;
 const profiles = Object.keys(focuses);
 const grants = ['care', 'buy', 'sell', 'production'];
 const empty = () => ({ enabled:false, stewardship:false, factions:{}, stewards:{} });
@@ -27,7 +31,7 @@ const treasury = (g, task, now) => {
   return now >= end ? {periodAt:now, spent:0} : {periodAt:task.periodAt, spent:task.spent};
 };
 
-function review(game, f) {
+function review(game, f, now) {
   const s = game.state, cities = owned(game, f.id), ids = new Set(cities.map(c => c.id));
   const research=s.research?.[f.id];
   const offers = s.offers.filter(o => o.owner === f.id && o.status === 'open');
@@ -40,6 +44,14 @@ function review(game, f) {
   return {
     cities:cities.length, plots:plots.length, rails:plots.filter(k => s.rails[k]).length,
     schedules:s.railway.schedules.filter(v=>v.owner===f.id).length,
+    budgets:cities.map(c=>{
+      const plan=f.plans[c.id];
+      const row={cityId:c.id,name:c.name,cash:c.stock.money};
+      if (!plan) return row;
+      const {spent,periodAt}=treasury(game,plan,now);
+      return {...row,reserve:plan.reserve,remaining:Math.max(0,Math.round((plan.limit-spent)*100)/100),
+        limit:plan.limit,resetAt:periodAt+game.config.rules.cycleSeconds*1000};
+    }),
     specializations:cities.map(c=>({name:c.name,direction:c.specialization})),
     known:research?.known||[],project:research?.active?.techId,
     offers:offers.length, contracts:contracts.length, alliances:alliances.length, obligations,
@@ -58,9 +70,9 @@ export function botView(game, user) {
     if (task?.owner === user.id) stewards[c.id] = {...task, ...treasury(game,task,now)};
   }
   return {
-    enabled:b.enabled, stewardship:b.stewardship, maxFactions:MAX_FACTIONS, stewards,
+    enabled:b.enabled, stewardship:b.stewardship, stewards,
     factions:Object.values(b.factions).map(f => user.role === 'root'
-      ? {...f, review:review(game,f)} : {id:f.id, username:f.username})
+      ? {...f, review:review(game,f,now)} : {id:f.id, username:f.username})
   };
 }
 
@@ -88,11 +100,11 @@ function changeSteward(game, user, b, p, now) {
   };
 }
 
-function settings(game,p) {
+function settings(p,previous) {
   requireValue(profiles.includes(p.profile) && integer(p.difficulty,1,5), '请选择有效的性格与难度');
-  requireValue(integer(p.maxCities,1,game.config.rules.maxCities), '城池上限超过世界允许范围');
+  const {profile,difficulty,maxCities=previous?.maxCities??null,trade,expand} = p;
+  requireValue(maxCities===null || Number.isSafeInteger(maxCities) && maxCities>0, '城池上限请填写正整数或留空');
   requireValue(typeof p.trade === 'boolean' && typeof p.expand === 'boolean', '请明确交易与扩张权限');
-  const {profile,difficulty,maxCities,trade,expand} = p;
   return {profile,difficulty,maxCities,trade,expand};
 }
 
@@ -111,22 +123,24 @@ export function botAction(game, user, action, p = {}) {
   if (action === 'botAdd') {
     requireValue(b.enabled, '请先开启人机势力');
     const all = Object.values(b.factions);
-    requireValue(all.length < MAX_FACTIONS, '已达 AI 势力数量上限');
     requireValue(typeof p.name === 'string' && /^[\p{L}\p{N}_-]{1,12}$/u.test(p.name), '势力名限 1–12 位文字、数字、下划线或短横线');
     const username = `[AI] ${p.name}`, id = `bot-${randomUUID()}`;
     requireValue(!all.some(f => f.username === username), 'AI 势力名重复');
-    b.factions[id] = {id,username,...settings(game,p),paused:false,history:[],nextAt:now + stagger(id),goal:'found',plans:{}};
+    b.factions[id] = {id,username,...settings(p),paused:false,history:[],nextAt:now + stagger(id),goal:'found',plans:{}};
     game.log(`${username} 加入世界`);
     return id;
   }
   requireValue(typeof p.id === 'string' && Object.hasOwn(b.factions,p.id), 'AI 势力不存在');
   const f = b.factions[p.id];
   if (action === 'botEdit') {
-    const next = settings(game,p);
-    requireValue(next.maxCities >= owned(game,f.id).length, '上限不能低于已拥有的城池数量');
-    if (!next.trade && f.trade) for (const city of owned(game,f.id)) {
-      const policy=game.state.railway.policies[city.id];
-      if (policy?.owner===f.id) Object.assign(policy,{access:'private',fee:0});
+    const next = settings(p,f);
+    requireValue(next.maxCities===null || next.maxCities >= owned(game,f.id).length, '上限不能低于已拥有的城池数量');
+    if (!next.trade && f.trade) {
+      closeFactionOrders(game,f);
+      for (const city of owned(game,f.id)) {
+        const policy=game.state.railway.policies[city.id];
+        if (policy?.owner===f.id) Object.assign(policy,{access:'private',fee:0});
+      }
     }
     Object.assign(f,next);
     return;
@@ -144,7 +158,7 @@ export function botAction(game, user, action, p = {}) {
     return;
   }
   requireValue(action === 'botRemove' && p.confirm === f.username, '请输入完整势力名确认移除');
-  const report = review(game,f);
+  const report = review(game,f,now);
   requireValue(report.clear, '仍有未结订单、运输、施工或联盟职责，暂不可移除');
   for (const city of owned(game,f.id)) {
     const last = owned(game,f.id).length === 1;
@@ -195,7 +209,6 @@ function settlement(game, f, source) {
 }
 
 const has = (c,type) => c.buildings.some(b => b.type === type);
-const basic = ['water','food','vegetables','goods','clothing','meatProducts'];
 const demand = (game,c,k) => c.population*(game.config.needs[k]||0) + c.buildings.reduce((n,b) => n+(game.definition(b).input[k]||0)*b.level,0);
 const affordable = (c,cost,budget) => (cost.money||0)<=budget && Object.entries(cost).every(([k,v]) => c.stock[k]>=v);
 
@@ -217,8 +230,12 @@ function construction(game,c,f,budget) {
   const lowPower=f && c.powerBalance && c.powerBalance.generated<c.powerBalance.demand+2;
   if (generates && lowPower) options.push('solar','wind');
   options.push('waterworks','farm');
-  if (c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
-  options.push('vegetableFarm');
+  // A colony has only eight plots. Finish processing meat before the ranch
+  // fills the shared cold store and housing takes the last production site.
+  const needsProcessing=f && !f.trade && owned(game,f.id)[0]!==c && !has(c,'foodworks');
+  if (needsProcessing && has(c,'ranch')) options.push('foodworks');
+  if (!needsProcessing && c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
+  if (!f || !has(c,'ranch') || c.stock.vegetables<4*demand(game,c,'vegetables')) options.push('vegetableFarm');
   if (f && generates) {
     options.push(...industrialBuildings(game,c,f,plots));
     if (c.level>=3 && f.trade && f.profile==='expansion') options.push('station');
@@ -236,23 +253,36 @@ function construction(game,c,f,budget) {
     if (!suitable.length) continue;
     const cost=game.buildingCost(type);
     if (!affordable(c,cost,budget)) {
+      // A slightly cheaper textile mill can take the last plot and leave
+      // the colony without either staple food or processed meat.
+      if (needsProcessing && has(c,'ranch') && type==='foodworks') return;
       if (f && (c.level>=2 || !generates && def.output.power)) {
         const order=materialOrder(game,c,f,cost,budget-cost.money);
         if (order) return order;
       }
       continue;
     }
-    const score = t => (game.config.terrains[t.terrain].bonus[type]||1) - (t.deposit ? 1 : 0) -
+    const score = t => terrainFactor(game.state,t.x,t.y,type,def) - (t.deposit ? 1 : 0) -
+      (f && !f.trade && ['iron','coal'].includes(t.deposit) && !def.deposit && !has(c,t.deposit)?30:0) -
       (!def.waterSource && !has(c,'waterworks') && game.nearWater(t.x,t.y)?3:0) + (f?siteValue(c,type,t):0);
     const {tile} = suitable.map(tile=>({tile,score:score(tile)})).sort((a,b)=>b.score-a.score)[0];
     return {action:'build', params:{type,x:tile.x,y:tile.y}, cost:cost.money||0,goal:'construction'};
   }
 }
 
-function conversion(game,c) {
+function conversion(game,c,f) {
+  // Vegetables share cold storage with both inputs and outputs of the
+  // food plant. Rotate a field before a full harvest crowds out all meat.
+  if (f && has(c,'ranch') && c.stock.vegetables>game.capacity(c,'vegetables')*.4 &&
+      game.room(c,'vegetables')<game.capacity(c,'vegetables')*.1 && c.stock.vegetables>=8*demand(game,c,'vegetables')) {
+    const field=c.buildings.find(b=>b.type==='vegetableFarm' && !b.readyAt);
+    if (field) return {action:'convertFarm',params:{buildingId:field.id},resource:'food'};
+  }
   for (const [need,spare] of [['food','vegetables'],['vegetables','food']]) {
     if (c.stock[need] >= 2*demand(game,c,need) || c.stock[spare] < Math.max(30,8*demand(game,c,spare))) continue;
     const b = c.buildings.find(b => !b.readyAt && b.type===(spare==='food'?'farm':'vegetableFarm'));
+    // Keep grain available for residents and the food production chain.
+    if (f && need==='vegetables' && c.buildings.filter(v=>!v.readyAt&&v.type==='farm').length<=1) continue;
     if (b) return {action:'convertFarm',params:{buildingId:b.id},resource:need};
   }
 }
@@ -296,19 +326,7 @@ function bidPlan(game,c,task,need,budget,cents,now) {
 
 function purchase(game,c,task,budget,f,now) {
   const {prices,trade,rules} = game.config, state = game.state, difficulty = f?.difficulty ?? 3;
-  const active = state.contracts.filter(ct => ct.status==='active' && ct.buyer===c.id);
-  const needs = basic.map(resource => {
-    const rate = demand(game,c,resource), have = c.stock[resource]+inboundAmount(game,c,resource);
-    const contracts = active.filter(ct=>ct.resource===resource);
-    // Include outstanding periods in the forecast, but keep two cycles of
-    // supplies on hand for dispatch delays. Shipped cargo is counted above.
-    const horizon = difficulty+5;
-    const ordered = contracts.reduce((n,ct)=>n+Math.min(ct.remaining,horizon)*ct.amount,0);
-    const forecast = have+Math.min(ordered,(horizon-2)*rate);
-    const target = Math.floor(Math.min(Math.ceil(horizon*rate-forecast),game.room(c,resource),trade.maxAmount));
-    const cycles = rate>0 ? (have<2*rate?have:forecast)/rate : Infinity;
-    return {resource,rate,target,cycles,contract:contracts.length>0};
-  }).sort((a,b) => a.cycles-b.cycles);
+  const needs = purchaseNeeds(game,c,difficulty);
   let searches = difficulty+1;
   for (const need of needs) {
     const {resource:k,cycles,target} = need;
@@ -352,13 +370,13 @@ function purchase(game,c,task,budget,f,now) {
   }
 }
 
-function surplus(game,c,task,now,budget,f) {
+function surplus(game,c,task,now,budget,f,raiseCash=false) {
   const {prices,trade} = game.config, state = game.state;
   const difficulty=f?.difficulty??3;
   const open = state.offers.filter(o => o.owner===c.owner && o.status==='open');
   // Sell only local output. Keep stock for our own needs and seller commitments.
   const products = new Set(c.buildings.filter(b => !b.readyAt).flatMap(b => Object.keys(game.definition(b).output)));
-  let best, sale, searches = difficulty+1;
+  let best, sale, cash, searches = difficulty+1;
   for (const k of products) {
     if (k==='power' || !Object.hasOwn(prices,k) || now<task.bought?.[k] || inboundAmount(game,c,k)>0) continue;
     if (state.contracts.some(ct=>ct.status==='active' && ct.seller===c.id && ct.resource===k)) continue;
@@ -381,6 +399,15 @@ function surplus(game,c,task,now,budget,f) {
       if (!sale || quote.total/amount>sale.score) sale = {action:'buyOffer',params,cost,resource:k,amount,
         income:quote.goods,score:quote.total/amount,goal:'supply'};
     }
+    if (raiseCash) {
+      const cents=shopCents(game,k,'sell');
+      if (cents>0) {
+        const amount=Math.min(spare,trade.maxAmount,Math.ceil((task.reserve+250-c.stock.money)*100/cents));
+        const income=Math.floor(amount*cents/100);
+        if (income>0 && (!cash || income>cash.income)) cash={action:'shop',params:{resource:k,side:'sell',amount,expectedCents:cents},income,goal:'cashSale'};
+      }
+      continue;
+    }
     if (listings.length || open.length>=trade.maxOffers || spare<8 || best && spare<=best.spare) continue;
     const amount = Math.floor(Math.min(20,spare,trade.maxAmount));
     const cents = Math.max(1, Math.ceil(trade.minUnitPrice*100), Math.min(Math.floor(trade.maxUnitPrice*100),priceCents(prices[k]*.95)));
@@ -388,7 +415,7 @@ function surplus(game,c,task,now,budget,f) {
       best = {spare,action:'offer',params:{resource:k,amount,price:cents/100,kind:'spot'},goal:'surplus'};
     }
   }
-  return sale || best;
+  return sale || cash || best;
 }
 
 function choose(game,f,c,task,now) {
@@ -405,14 +432,24 @@ function choose(game,f,c,task,now) {
   }
   if (now >= (task.adjustAt||0) && (f || task.production)) {
     task.adjustAt = now+30000;
-    const plan = conversion(game,c);
+    const plan = conversion(game,c,f);
     if (plan) return {...plan,goal:'crop'};
   }
   if (now >= (task.tradeAt||0) && (buy || sell)) {
-    task.tradeAt = now+30000;
-    // Until the first generator is started, let internal supply cover a new
-    // colony's essentials instead of spending its construction fund on bids.
-    const startup=f && !c.buildings.some(b=>game.definition(b).output.power) && owned(game,f.id)[0]!==c;
+    // With three or more cities a faction's next visit can be 30+ seconds
+    // away. Leave a turn for construction between routine purchases.
+    const cities=f && owned(game,f.id);
+    task.tradeAt = now+(f ? Math.max(30000,(cities.length+1)*DECISION_INTERVAL) : 30000);
+    // Internal deliveries cover a colony while it builds its basic utilities.
+    const startup=f && cities[0]!==c && (!has(c,'waterworks') || !has(c,'farm'));
+    if (f && buy) {
+      const recalled=recallSale(game,c,f.difficulty);
+      if (recalled) return recalled;
+    }
+    if (f && sell && c.stock.money<task.reserve+200) {
+      const sale=surplus(game,c,task,now,budget,f,true);
+      if (sale) return sale;
+    }
     const plan = buy && !startup && purchase(game,c,task,budget,f,now);
     if (plan) return plan;
     const listing = sell && surplus(game,c,task,now,budget,f);
@@ -422,8 +459,12 @@ function choose(game,f,c,task,now) {
     if (c.level>=3 && !c.specialization) {
       return {action:'specialize',params:{direction:focusOf(game,f,c).direction},goal:'specialize'};
     }
+    const recovery=recoveryPlan(game,c,f);
+    if (recovery) return recovery;
     const support=colonySupply(game,c,f,budget);
     if (support) return support;
+    const infrastructure=infrastructurePlan(game,c,f,budget);
+    if (infrastructure) return infrastructure;
     if (f.trade && now>=(task.railAt||0)) {
       task.railAt=now+30000;
       const plan=railPlan(game,f,c);
@@ -454,12 +495,13 @@ function choose(game,f,c,task,now) {
     const supply=industrialSupply(game,c,f,budget-150);
     if (supply) return supply;
   }
-  if (f && f.expand && !c.upgradeAt && c.level>=2 && has(c,'lumber') && has(c,'quarry') && now >= (f.expandAt||0) && owned(game,f.id).length<f.maxCities && owned(game,f.id).length<game.config.rules.maxCities && has(c,'waterworks') && has(c,'farm') && c.stock.water>50 && c.stock.food>50 && game.available(c)>=game.config.rules.foundingWorkers && affordable(c,game.config.rules.foundingCost,budget)) {
+  if (f && canExpand(game,c,f,task,budget,now)) {
     f.expandAt = now+(f.profile==='expansion'?180000:300000);
     const pos = settlement(game,f,c);
     if (pos) return {action:'found',params:{...pos,sourceCityId:c.id,name:`${f.username} ${owned(game,f.id).length+1}`},cost:game.config.rules.foundingCost.money||0,goal:'expand'};
   }
-  return {goal:budget<1 && (build || buy)?'reserve':'monitor'};
+  if (budget<1 && (build || buy)) return {goal:c.stock.money-task.reserve<1?'reserve':'budget'};
+  return {goal:'monitor'};
 }
 
 function decide(game,entry,now) {
@@ -498,15 +540,21 @@ function decide(game,entry,now) {
     task.spent = Math.round((task.spent+cost)*100)/100;
     if (action==='upgrade' || action==='unlock') task.growAt=now+30000;
     if (plan.goal==='support') (f.supported??=[]).push(params.to);
+    if (plan.goal==='recovery' && !f.rescued?.includes(params.to)) (f.rescued??=[]).push(params.to);
     if (plan.goal==='bid') {
       posted.expiresAt = plan.expiresAt;
       (task.bidAt ??= {})[resource] = now+300000;
     }
     if (['shortage','bid','contract','materials','inputs','researchSupply'].includes(plan.goal)) (task.bought ??= {})[resource] = now+300000;
-    if (['surplus','supply'].includes(plan.goal)) (task.sold ??= {})[resource] = now+300000;
+    if (['surplus','supply','cashSale'].includes(plan.goal)) (task.sold ??= {})[resource] = now+300000;
+    if (plan.goal==='recall') {
+      delete task.sold?.[resource];
+      (task.bought ??= {})[resource]=now+Math.max(60000,game.config.rules.cycleSeconds*3000);
+      task.tradeAt=now;
+    }
   }
   entry.history.unshift({at:now,action,reason:plan.goal,cityId:c?.id || result,city:c?.name || params.name,
-    type:params.type,direction:params.direction,techId:params.techId,resource,amount:plan.amount || params.amount,cost,income:plan.income,cycles:plan.cycles,
+    type:plan.type||params.type,direction:params.direction,techId:params.techId,resource,amount:plan.amount || params.amount,cost,income:plan.income,cycles:plan.cycles,
     offerId:params.offerId || posted?.id});
   entry.history.length = Math.min(12,entry.history.length);
 }
@@ -535,7 +583,7 @@ export function tickBots(game, now = clock(game)) {
     due.push(task);
   }
   for (const entry of due.sort((a,b) => a.nextAt-b.nextAt).slice(0,MAX_DECISIONS)) {
-    entry.nextAt = now+10000;
+    entry.nextAt = now+DECISION_INTERVAL;
     try { decide(game,entry,now); } catch (error) {
       // A rejected regular action rolls back its own changes. Do not block the
       // rest of the simulation, or retry a failed order in a tight loop.

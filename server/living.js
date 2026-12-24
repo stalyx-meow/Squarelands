@@ -174,15 +174,14 @@ function explore(game,index) {
     {x,y:y+Math.floor(h/2)},{x:x+Math.floor(w/2),y}][Math.floor(index/CALENDAR.length)%4];
   const policy=game.config.territory;
   const delta=(edge.x===x||edge.x===x+w-1)?h:w;
-  if(w*h+delta*policy.expansion<=policy.maxTiles)expandWorld(world,[edge],{...policy,margin:1});
-  const spare=world.tiles.filter(t=>!claims[t.x+','+t.y]&&!['ocean','river','lake'].includes(t.terrain));
-  const distance=t=>(t.x-edge.x)**2+(t.y-edge.y)**2;
+  const expanded=w*h+delta*policy.expansion<=policy.maxTiles && expandWorld(world,[edge],{...policy,margin:1});
   const outside=t=>t.x<x||t.y<y||t.x>=x+w||t.y>=y+h;
-  const site=spare.reduce((best,t)=>!best||Number(outside(t))>Number(outside(best))||
-    (outside(t)===outside(best)&&distance(t)<distance(best))?t:best,null);
+  const spare=world.tiles.filter(t=>(!expanded||outside(t))&&!t.deposit&&!claims[t.x+','+t.y]&&!['ocean','river','lake'].includes(t.terrain));
+  const distance=t=>(t.x-edge.x)**2+(t.y-edge.y)**2;
+  const site=spare.reduce((best,t)=>!best||distance(t)<distance(best)?t:best,null);
   if(!site)return {};
   const minerals=['rare','copper','iron'];
-  const around=spare.filter(t=>Math.abs(t.x-site.x)<=2&&Math.abs(t.y-site.y)<=2&&!t.deposit);
+  const around=spare.filter(t=>Math.abs(t.x-site.x)<=2&&Math.abs(t.y-site.y)<=2);
   around.sort((a,b)=>Math.hypot(a.x-site.x,a.y-site.y)-Math.hypot(b.x-site.x,b.y-site.y));
   for(const [i,t] of around.slice(0,3).entries())t.deposit=minerals[i];
   if(around.length)world.revision++;

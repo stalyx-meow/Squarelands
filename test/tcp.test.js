@@ -10,7 +10,7 @@ test('TCP framing, authentication, transactions, privacy, push and logout',async
  assert.equal((await a.request('register',{username:'tcp-user',password:'tcp-password'},true)).ok,true);
  assert.equal((await b.request('adminState')).status,401);assert.equal((await a.request('adminState')).status,403);
  const subscribed=await a.request('subscribe');assert.equal(subscribed.ok,true);assert.ok(subscribed.data.world.tiles.length);assert.ok(!JSON.stringify(subscribed).includes('session='));
- const tile=subscribed.data.world.tiles.find(t=>t.terrain==='plain'&&t.x>3&&t.y>3);
+ const tile=subscribed.data.world.tiles.find(t=>['plain','hill','plateau'].includes(t.terrain)&&t.x>3&&t.y>3);
  const found=await a.request('action',{action:'found',x:tile.x,y:tile.y,name:'TCP city'});assert.equal(found.ok,true);
  let state=(await a.request('state')).data;assert.equal(state.cities[0].name,'TCP city');
  assert.equal((await a.request('action',{action:'shop',cityId:found.data.result,resource:'wood',amount:1,side:'buy'})).ok,false);

@@ -1,17 +1,17 @@
-export const VERSION = '3.0.0';
+export const VERSION = '3.1.0';
 export const RELEASE_NOTES = {
   zh: [
-    '联盟可共同管理金库、投票建设六种奇观、签订外交协议和竞标订单。在地图上点选地标，回看建设者与投入。',
-    '有限战争默认关闭。root 开启合作与战争后，双方可约定预算和目标据点。军团单独授权，玩家城市始终受保护。',
-    '在「世界 → 季节与民生」查看阶层、事件预告和采购订单，调整税率、教育、环保与迁移政策。',
-    '银行提供升级贷款、联盟工程债券和跨玩家投资。分红来自工业品销售、铁路和港口服务收入。',
-    '每 30 个模拟日评选六项荣誉。城市与资产跨季保留，获奖称号可佩戴。世界历史记录建城、通车、贸易和战事。'
+    '山河与资源。新世界的河流顺地势汇入湖泊和海洋，矿藏沿矿脉分布。旧世界继续使用经典地图，扩张时也保留原有规则。',
+    '森林、草原、沙漠、雪原和湿地各有适合的产业。点选地块查看海拔、气温、降水、肥力和生产加成。',
+    '服主可在「存档管理」中预览种子、创建世界、手动存档、配置自动备份或导入导出。切换世界前会自动保留一份备份。',
+    '铁路支持连续铺设、升级和拆除。规划缺料时，可以从其他城市调拨，或向商店购买。',
+    '人机会为升级留出资金，按缺口安排采购、运输和建设。服主可自行设置各势力的城池上限，留空则不限。'
   ],
   en: [
-    'Manage an alliance treasury, vote on six wonders, negotiate treaties and bid on orders. Select a landmark to revisit its builders and contributions.',
-    'Limited wars are off by default. With co-op and wars enabled by root, both sides approve an outpost and budget. Each corps needs consent. Cities stay protected.',
-    'Open World to check demographics, seasonal forecasts and purchase orders. Set tax, education, environmental and migration policies.',
-    'Finance upgrades, subscribe to alliance bonds or earn a share of factory sales, rail fees and port revenue.',
-    'Six titles are awarded every 30 simulation days. Cities and assets carry over. Equip a title or revisit settlements, railways, trade hubs and conflicts in History.'
+    'Rivers & resources. Rivers flow downhill to lakes and seas, and deposits follow veins. Existing worlds keep their classic terrain rules, including when they expand.',
+    'Forests, grasslands, deserts, snowfields and wetlands each favor different industries. Inspect a tile to see elevation, temperature, rainfall, fertility and production bonuses.',
+    'Hosts can preview seeds, start worlds, save manually, schedule backups and import or export saves in World saves. Switching worlds automatically backs up the current one.',
+    'Lay, upgrade or remove multiple rail tracks in one stroke. Fill blueprint shortages from another city or the shop.',
+    'AI factions reserve funds for upgrades and coordinate purchases, deliveries and construction. Hosts can set a city limit per faction or leave it blank for unlimited expansion.'
   ]
 };

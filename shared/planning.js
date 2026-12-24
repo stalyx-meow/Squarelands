@@ -4,21 +4,52 @@ import { siteIndex, productionProfile, adjacentSites } from './industry.js';
 import { REQUIRED_TECH, TECHS } from './research.js';
 import { capacityFor, inboundStock, occupied, storageChanges, storageGroup } from './storage.js';
 import { buildingDefinition, buildingStats } from './building-stats.js';
+import { TRACK, trackCost } from './rail.js';
+import { tileAt, nearWater, terrainFactor } from './geography.js';
 
 export const MAX_PLAN = 256;
 const point = ({x,y}) => `${x},${y}`;
-export const planKey = item => `${['rail','removeRail'].includes(item.kind) ? 'r' : 'b'}:${point(item)}`;
+export const isRailTool = kind => kind==='rail' || kind==='railUpgrade' || kind==='removeRail';
+export const planKey = item => `${isRailTool(item.kind) ? 'r' : 'b'}:${point(item)}`;
 
 // Keep adjacent railway cells connected even if a pointer jumps diagonally.
 export function railPath(a,b) {
   let {x,y}=a;
   const path=[{x,y}], dx=Math.abs(b.x-x), dy=Math.abs(b.y-y);
   while ((x!==b.x || y!==b.y) && path.length<=MAX_PLAN) {
-    if (x!==b.x && (Math.abs(x-a.x)+.5)*dy <= (Math.abs(y-a.y)+.5)*dx) x+=Math.sign(b.x-x);
+    // At a corner, take the horizontal step first when moving east and last
+    // when moving west. Dragging back then retraces the exact same tiles.
+    const verticalEdge=(Math.abs(x-a.x)+.5)*dy, horizontalEdge=(Math.abs(y-a.y)+.5)*dx;
+    if (verticalEdge<horizontalEdge || (verticalEdge===horizontalEdge && b.x>a.x)) x+=Math.sign(b.x-x);
     else y+=Math.sign(b.y-y);
     path.push({x,y});
   }
   return path;
+}
+
+// A stroke follows the same connected path in all three modes. Previous
+// strokes may share endpoints, but one tile is billed at most once per plan.
+export function railStroke(state,city,draft,kind,start,end) {
+  const path=railPath(start,end);
+  if(path.length>MAX_PLAN)return null;
+  const selected=new Map(draft.map(item=>[planKey(item),item]));
+  for(const pos of path){
+    const item={...pos,kind}, key=planKey(item), tile=point(pos);
+    if(selected.has(key)){
+      if(path.length===1)selected.delete(key);
+      continue;
+    }
+    const track=state.rails[tile];
+    if(kind==='rail' ? track : !track)continue;
+    if(kind==='removeRail' && state.claims[tile]!==city.id)continue;
+    if(kind==='railUpgrade'){
+      item.level=track.level||1;
+      item.targetLevel=item.level+1;
+      if(!TRACK[item.targetLevel])continue;
+    }
+    selected.set(key,item);
+  }
+  return selected.size>MAX_PLAN?null:[...selected.values()];
 }
 
 // Save only the layout. Reusing a blueprint never copies upgrades, IDs or free stock.
@@ -104,17 +135,6 @@ function previewRemoval(state, city, items, known) {
   }
   return {issues,cost:{},input:{},output:{},effects:{},workers:0,seconds:0,rails:0,shortfall:{},removal};
 }
-function tileAt(world,x,y){
-  const i=x-world.minX, j=y-world.minY;
-  return i>=0 && j>=0 && i<world.width && j<world.height ? world.tiles[j*world.width+i] : null;
-}
-function nearWater(world,x,y){
-  return [[x+1,y],[x-1,y],[x,y+1],[x,y-1]].some(([i,j])=>['river','lake'].includes(tileAt(world,i,j)?.terrain));
-}
-function terrainFactor({world,settings:s},x,y,type,def){
-  const farm=['farm','vegetableFarm'].includes(type),bonus=s.terrains[tileAt(world,x,y).terrain].bonus;
-  return (bonus[farm?'farm':type] || (def.mine && bonus.mine) || 1)*(farm && nearWater(world,x,y)?1+s.economy.waterFarmBonus:1);
-}
 // Compare the same sites before and after the whole draft. A new station
 // can change an existing factory even when that factory is not in the draft.
 export function layoutDelta(state,city,before,after,known){
@@ -150,7 +170,7 @@ export function previewPlan(state,city,items) {
   const known=state.research?.known ?? state.research?.[city.owner]?.known ?? [];
   if(items.some(isRemoval))return previewRemoval(state,city,items,known);
   const {world,settings:s}=state, {rules}=s;
-  const seen=new Set(), issues=[], cost={}, deltas={};
+  const seen=new Set(), issues=[], cost={}, deltas={}, trackUpgrades={};
   const before=siteIndex(city), after=new Map(before);
   let seconds=0, workers=0, rails=0;
   const existing=new Map(city.buildings.map(b=>[point(b),b]));
@@ -163,6 +183,16 @@ export function previewPlan(state,city,items) {
     if (kind==='rail') {
       if (state.rails[point(item)]) return ['该格已有铁路','Already laid'];
       add(cost,s.transport.railCost); rails++; return;
+    }
+    if (kind==='railUpgrade') {
+      const current=state.rails[point(item)]?.level||1, target=item.targetLevel;
+      if (!state.rails[point(item)]) return ['该格没有铁路','No track on this tile'];
+      if (!Number.isInteger(item.level) || item.level!==current || !Number.isInteger(target) || target!==current+1 || !TRACK[target])
+        return ['铁路等级已变化','Track grade changed'];
+      const tech=TRACK[target].tech;
+      if (tech && !known.includes(tech)) return [`需先掌握${TECHS[tech].name[0]}`,`Requires ${TECHS[tech].name[1]}`];
+      trackUpgrades[target]=(trackUpgrades[target]||0)+1;
+      add(cost,trackCost(target,1)); return;
     }
     const b=existing.get(point(item));
     const type=kind==='upgrade'?b?.type:item.type;
@@ -197,5 +227,5 @@ export function previewPlan(state,city,items) {
     cost[key]=Math.round(n*100)/100;
     if (city.stock[key]<cost[key]) shortfall[key]=cost[key]-city.stock[key];
   }
-  return {issues,cost,...layoutDelta(state,city,before,after,known),workers,seconds,rails,shortfall,storage:storageChanges(state,city,deltas)};
+  return {issues,cost,...layoutDelta(state,city,before,after,known),workers,seconds,rails,trackUpgrades,shortfall,storage:storageChanges(state,city,deltas)};
 }

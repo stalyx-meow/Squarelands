@@ -1,3 +1,5 @@
+import { SaveSlots, MAX_IMPORT_BYTES } from './save-slots.js';
+import { quotePlanSupply } from './planning.js';
 import { ensureRoom } from './storage.js';
 import { clockDue, controlClock, restartClock } from './clock.js';
 import {VERSION} from '../shared/release.js';
@@ -64,11 +66,16 @@ if (saved && previousWorld.industryVersion && !previousWorld.continentVersion) {
 if (saved && previousWorld.continentVersion && !previousWorld.livingVersion) {
   db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v300-${Date.now()}.sqlite`));
 }
+if (saved && previousWorld.livingVersion && previousWorld.world.generatorVersion===undefined) {
+  db.prepare('VACUUM INTO ?').run(resolve(dataDir,`backup-before-v310-${Date.now()}.sqlite`));
+}
 const game=new Game(previousWorld??createState());
 restartClock(game.state);
 const save=()=>db.prepare('INSERT INTO saves (id,state) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state').run(JSON.stringify(game.state));
 if(!saved)game.refreshShop();
 save();
+const archives=new SaveSlots(db,game);
+const epoch=()=>game.state.worldEpoch??'initial';
 const publicUser=u=>({id:u.id,username:u.username,role:u.role});
 const sessions=db.prepare('SELECT users.*, sessions.expires FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=?');
 const attempts=new Map();
@@ -88,7 +95,10 @@ const admin=(user,p)=>{
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(target.id);game.log('管理员更新了用户账号');
   }
   else if(p.op==='settings'){game.state.settings=p.reset?configured():applySettings(game.config,p.values);game.log('管理员更新了世界参数');}
-  else if(p.op==='reset'){if(p.confirm!=='重置世界')throw new Error('请输入“重置世界”确认');const settings=game.config;game.state=new Game(createState(undefined,settings)).state;game.state.settings=settings;game.refreshShop();game.tick();game.log('管理员重新生成了世界');}
+  else if(p.op==='reset'){
+    if(p.confirm!=='重置世界')throw new Error('请输入“重置世界”确认');
+    archives.perform({op:'new',name:game.state.worldName??'方域',confirm:'NEW'});
+  }
   else if(p.op==='refreshShop'){game.refreshShop();}
   else if(p.op==='password'){if(typeof p.password!=='string'||p.password.length<10||p.password.length>128)throw new Error('新密码长度为 10–128 位');const salt=randomBytes(16).toString('hex');db.prepare('UPDATE users SET salt=?,hash=? WHERE id=?').run(salt,hash(p.password,salt),user.id);db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);}
   else throw new Error('未知管理操作');
@@ -113,12 +123,47 @@ async function dispatch(req,res){
       }
       const token=req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith('session='))?.slice(8);
       const user=token?sessions.get(token):null;if(!user||user.banned||user.expires<Date.now())return json(401,{error:'请先登录'});
-      if(req.method==='GET'&&url.pathname==='/api/state')return json(200,{user:publicUser(user),...game.view(user,url.searchParams.get('world')),players:[...db.prepare('SELECT id,username FROM users WHERE banned=0').all(),...Object.values(game.state.bots?.factions||{}).map(({id,username})=>({id,username,bot:true}))]});
+      if(req.method==='GET'&&url.pathname==='/api/state')return json(200,{user:publicUser(user),worldEpoch:epoch(),...game.view(user,url.searchParams.get('world')),players:[...db.prepare('SELECT id,username FROM users WHERE banned=0').all(),...Object.values(game.state.bots?.factions||{}).map(({id,username})=>({id,username,bot:true}))]});
       if(req.method==='GET'&&url.pathname==='/api/admin'){if(user.role!=='root')return json(403,{error:'需要 root 权限'});return json(200,{settings:game.config,settingFields:settingFields(game.config),users:db.prepare('SELECT id,username,role,banned FROM users').all().map(cleanUser),stats:{cities:game.state.cities.length,offers:game.state.offers.filter(o=>o.status==='open').length,contracts:game.state.contracts.filter(c=>c.status==='active').length,seed:game.state.world.seed}});}
+      const catalog=url.pathname==='/api/saves',upload=url.pathname==='/api/saves/import';
+      if(catalog||upload||url.pathname==='/api/saves/export'||url.pathname==='/api/saves/preview'){
+        if(user.role!=='root')return json(403,{error:'需要 root 权限'});
+        if(url.pathname==='/api/saves/preview' && req.method==='GET'){
+          limiter(`preview:${user.id}`,60);
+          return json(200,archives.previewMap(url.searchParams.get('seed')));
+        }
+        if(catalog && req.method==='GET')return json(200,archives.list());
+        if(url.pathname==='/api/saves/export' && req.method==='GET'){
+          const file=archives.export(url.searchParams.get('id'));
+          res.setHeader('Content-Disposition',`attachment; filename="squarelands-${file.state.world.seed}.json"; filename*=UTF-8''${encodeURIComponent(file.name).replaceAll("'",'%27')}.json`);
+          return json(200,file);
+        }
+        if(req.method!=='POST' || !catalog&&!upload)return json(405,{error:'请求方式无效'});
+      }
       if(req.method!=='POST')return json(404,{error:'接口不存在'});
       limiter(`account:${user.id}`,180);
       if(url.pathname==='/api/logout'){db.prepare('DELETE FROM sessions WHERE token=?').run(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(200,{ok:true});}
-      const p=await body(req);
+      const requestedEpoch=req.headers['x-squarelands-world']??epoch();
+      const p=await body(req,upload?MAX_IMPORT_BYTES:undefined);
+      if(requestedEpoch!==epoch())return json(409,{error:'世界已切换，请刷新后重试 / World switched. Refresh and retry.'});
+      if(url.pathname==='/api/plan-supply')return json(200,quotePlanSupply(game,user,p));
+      if(catalog||upload){
+        // Uploads may outlast a concurrent logout or password change.
+        const current=sessions.get(token);
+        if(!current || current.role!=='root' || current.banned || current.expires<Date.now())return json(401,{error:'请重新登录'});
+        const before=game.state;
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          const result=upload?archives.import(p):archives.perform(p);
+          if(game.state!==before)save();
+          db.exec('COMMIT');
+          return json(200,{ok:true,result});
+        }catch(error){
+          db.exec('ROLLBACK');game.state=before;
+          if(error.code==='ERR_SQLITE_ERROR')return json(500,{error:'存档写入失败，已回滚 / Save failed. Changes rolled back.'});
+          throw error;
+        }
+      }
       if(url.pathname==='/api/action'&&['quoteCargo','quoteMarket','priceHistory','militaryPreview','warSupplyQuote','seasonHistory'].includes(p.action))return json(200,{ok:true,result:game.coreAction(user,p.action,p)});
       const snapshot=structuredClone(game.state);
       if(p.action==='message'&&p.toUser){p.recipient=db.prepare('SELECT id,username FROM users WHERE id=? AND banned=0').get(p.toUser);if(!p.recipient)throw new Error('目标玩家不存在');}else delete p.recipient;
@@ -140,9 +185,12 @@ async function dispatch(req,res){
   }catch(error){if(error.retryAfter)res.setHeader('Retry-After',String(error.retryAfter));json(error.status||400,{error:error.message||'请求失败',...(error.supply?{shortage:error.supply}:{})});}
 }
 const timer=setInterval(()=>{const wallTime=Date.now();if(!clockDue(game,wallTime))return;const snapshot=structuredClone(game.state);try{game.tick(wallTime,false);save();}catch(e){game.state=snapshot;console.error('世界更新失败',e);}},250);
+const backupTimer=setInterval(()=>{
+  try{archives.automatic();}catch(error){console.error('自动备份失败，保留当前世界和已有备份',error);}
+},5000);
 const cleanup=setInterval(()=>{db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());for(const [key,value]of attempts)if(value.reset<Date.now())attempts.delete(key);},60000);
 let shuttingDown=false;
-function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(timer);clearInterval(cleanup);tcp.shutdown();game.tick(Date.now(),false);save();console.log('正在安全关闭世界并保存存档…');server.close(()=>{db.close();process.exit();});server.closeIdleConnections();setTimeout(()=>server.closeAllConnections(),3000).unref();}
+function shutdown(){if(shuttingDown)return;shuttingDown=true;clearInterval(timer);clearInterval(backupTimer);clearInterval(cleanup);tcp.shutdown();game.tick(Date.now(),false);save();console.log('正在安全关闭世界并保存存档…');server.close(()=>{db.close();process.exit();});server.closeIdleConnections();setTimeout(()=>server.closeAllConnections(),3000).unref();}
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,shutdown);
 process.on('message',message=>{if(message?.type==='shutdown')shutdown();});
 // Stop with the parent process when launched via IPC.

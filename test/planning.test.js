@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game,createState } from '../server/game.js';
 import { applyPlan } from '../server/planning.js';
-import { MAX_PLAN,previewPlan,railPath,cityLayout,placeLayout } from '../shared/planning.js';
+import { MAX_PLAN,previewPlan,railPath,railStroke,cityLayout,placeLayout } from '../shared/planning.js';
 
 const user={id:'owner',username:'Test player',role:'player'};
 const farm=(x,y)=>({kind:'build',x,y,type:'farm'});
@@ -10,7 +10,7 @@ const rail=(x,y)=>({kind:'rail',x,y});
 const upgrade=b=>({kind:'upgrade',buildingId:b.id,x:b.x,y:b.y,level:b.level});
 function setup(){
   const g=new Game(createState(123));
-  for(const t of g.state.world.tiles){t.terrain='plain';t.deposit=null;}
+  for(const t of g.state.world.tiles){t.terrain='plain';t.deposit=null;delete t.biome;}
   const c=g.city(user,g.found(user,{x:5,y:5}));c.readyAt=null;
   const plan=items=>({cityId:c.id,items,expectedCost:previewPlan(g.state,c,items).cost});
   return {g,c,plan};
@@ -49,6 +49,23 @@ test('batch upgrades require the exact building and level previewed',()=>{
   assert.throws(()=>applyPlan(g,user,p),/施工/);
 });
 
+test('rail planning can build a route, upgrade selected segments and keep removal separate',()=>{
+  const {g,c,plan}=setup();
+  const built=[rail(4,4),rail(4,5)];
+  applyPlan(g,user,plan(built));
+  c.stock.steel=2;
+  const upgradeItems=built.map(item=>({...item,kind:'railUpgrade',level:1,targetLevel:2}));
+  const quote=previewPlan(g.state,c,upgradeItems);
+  assert.deepEqual(quote.cost,{money:36,steel:2});
+  applyPlan(g,user,{cityId:c.id,items:upgradeItems,expectedCost:quote.cost});
+  assert.equal(g.state.rails['4,4'].level,2);
+  assert.equal(g.state.rails['4,5'].level,2);
+  assert.throws(()=>applyPlan(g,user,{cityId:c.id,items:upgradeItems,expectedCost:quote.cost}),/变化/);
+  const removal=removalRequest(g,c,[removeRail(4,4),removeRail(4,5)]);
+  applyPlan(g,user,removal);
+  assert.deepEqual(g.state.rails,{});
+});
+
 test('invalid, duplicate, unaffordable or overstaffed drafts leave no partial construction',()=>{
   const {g,c,plan}=setup();
   const good=plan([rail(4,4),farm(4,4)]);
@@ -85,9 +102,108 @@ test('rail drags interpolate every orthogonal step and bound oversize routes',()
   for(const [x,y] of [[0,0],[1,-3],[-21,-3],[8,8],[-2,7],[0,19],[19,0]]){
     const path=railPath({x:0,y:0},{x,y});
     assert.deepEqual(path.at(-1),{x,y});assert.equal(path.length,1+Math.abs(x)+Math.abs(y));
+    assert.deepEqual(railPath({x,y},{x:0,y:0}),path.toReversed());
     for(let i=1;i<path.length;i++)assert.equal(Math.abs(path[i].x-path[i-1].x)+Math.abs(path[i].y-path[i-1].y),1);
   }
   assert.equal(railPath({x:1,y:1},{x:9999,y:777}).length,MAX_PLAN+1);
+});
+
+test('rail strokes skip laid tiles, merge shared endpoints and toggle only the selected layer on tap',()=>{
+  const {g,c,plan}=setup();
+  applyPlan(g,user,plan([rail(5,4)]));
+  const start={x:4,y:4},corner={x:6,y:4},end={x:6,y:6};
+  const lay=(draft,a,b=a)=>railStroke(g.state,c,draft,'rail',a,b);
+  const first=lay([farm(4,4)],start,corner);
+  assert.deepEqual(first,[farm(4,4),rail(4,4),rail(6,4)]);
+  const full=lay(first,corner,end);
+  assert.deepEqual(full,[...first,rail(6,5),rail(6,6)]);
+  assert.deepEqual(lay(full,end,corner),full);
+  assert.deepEqual(lay(full,start),[farm(4,4),rail(6,4),rail(6,5),rail(6,6)]);
+  assert.equal(previewPlan(g.state,c,full).rails,4);
+  assert.equal(first.length,3,'undo history must be immutable');
+});
+
+test('rail stroke limits apply to a single path and to the merged draft after deduplication',()=>{
+  const {g,c}=setup();
+  const lay=(draft,x,y)=>railStroke(g.state,c,draft,'rail',{x:0,y:0},{x,y});
+  const full=lay([],MAX_PLAN-1,0);
+  assert.equal(full.length,256);
+  assert.deepEqual(lay(full,MAX_PLAN-1,0),full);
+  assert.equal(lay([],MAX_PLAN,0),null);
+  assert.equal(lay(full,0,1),null);
+  assert.equal(lay(full,0,0).length,MAX_PLAN-1);
+});
+
+test('diagonal removal follows the laid route in reverse and preserves other rails and buildings',()=>{
+  const {g,c,plan}=setup();
+  const start={x:4,y:4}, end={x:6,y:6};
+  const route=railStroke(g.state,c,[],'rail',start,end);
+  applyPlan(g,user,plan([...route,rail(4,6),rail(6,4),farm(5,4)]));
+  const items=railStroke(g.state,c,[],'removeRail',end,start);
+  assert.deepEqual(items,route.toReversed().map(({x,y})=>removeRail(x,y)));
+  const before=structuredClone(c.buildings);
+  const result=g.action(user,'plan',removalRequest(g,c,items));
+  assert.equal(result.removal.rails,5);
+  assert.equal(result.removal.buildings,0);
+  assert.deepEqual(Object.keys(g.state.rails),['4,6','6,4']);
+  assert.deepEqual(c.buildings,before);
+});
+
+test('rail upgrades skip gaps and max grade, group costs by target level and charge the entire draft once',()=>{
+  const {g,c,plan}=setup();
+  applyPlan(g,user,plan([rail(4,4),rail(5,4),rail(6,4),rail(6,6),rail(5,6)]));
+  g.state.rails['5,4'].level=2;
+  g.state.rails['6,4'].level=4;
+  g.state.rails['6,6'].level=3;
+  g.state.research={[user.id]:{known:['railway','aviation','highSpeedRail'],offers:[]}};
+  Object.assign(c.stock,{steel:4,machinery:1,chips:1});
+  let items=[];
+  for(const [a,b] of [[{x:4,y:4},{x:6,y:4}],[{x:6,y:4},{x:6,y:6}],[{x:6,y:6},{x:4,y:6}]]){
+    items=railStroke(g.state,c,items,'railUpgrade',a,b);
+  }
+  assert.deepEqual(items.map(i=>[i.x,i.y,i.level,i.targetLevel]),[[4,4,1,2],[5,4,2,3],[6,6,3,4],[5,6,1,2]]);
+  const q=previewPlan(g.view(user),c,items);
+  assert.deepEqual(q.issues,[]);
+  assert.deepEqual(q.trackUpgrades,{2:2,3:1,4:1});
+  assert.deepEqual(q.cost,{money:106,steel:4,copper:2,machinery:1,chips:1});
+  const stock={...c.stock};
+  g.action(user,'plan',{cityId:c.id,items,expectedCost:q.cost});
+  for (const [key,n] of Object.entries(q.cost))assert.equal(c.stock[key],stock[key]-n);
+  for (const item of items)assert.equal(g.state.rails[`${item.x},${item.y}`].level,item.targetLevel);
+  assert.equal(g.state.rails['6,4'].level,4);
+  assert.equal(g.state.rails['6,5'],undefined);
+});
+
+test('a locked, unaffordable, stale or forged rail upgrade rejects the whole batch before payment',()=>{
+  const {g,c,plan}=setup();
+  applyPlan(g,user,plan([rail(4,4),rail(5,4),rail(6,4)]));
+  g.state.rails['5,4'].level=2;
+  g.state.rails['6,4'].level=3;
+  const items=railStroke(g.state,c,[rail(4,5)],'railUpgrade',{x:4,y:4},{x:6,y:4});
+  const reject=(p,reason)=>{
+    const before=structuredClone(g.state);
+    assert.throws(()=>g.action(user,'plan',p),reason);
+    assert.deepEqual(g.state,before);
+  };
+  assert.deepEqual(previewPlan(g.state,c,items).trackUpgrades,{2:1});
+  reject(plan(items),/需先掌握铁路/);
+  g.state.research={[user.id]:{known:['railway','aviation']}};
+  reject(plan(items),/需先掌握高速铁路/);
+  g.state.research[user.id].known.push('highSpeedRail');
+  const p=plan(items);
+  Object.assign(c.stock,{steel:3,machinery:1,chips:0});
+  assert.deepEqual(previewPlan(g.state,c,items).shortfall,{chips:1});
+  reject(p,/施工物资不足/);
+  c.stock.chips=1;
+  reject({...p,expectedCost:{...p.expectedCost,steel:2}},/造价已变化/);
+  for(const targetLevel of [undefined,2,5]){
+    const forged=items.with(2,{...items[2],targetLevel});
+    reject({...p,items:forged},/铁路等级已变化/);
+  }
+  g.state.rails['6,4'].level=4;
+  reject(p,/铁路等级已变化/);
+  delete g.state.rails['6,4'];
+  reject(p,/该格没有铁路/);
 });
 
 test('plan action uses world pause checks and rolls back a failing final operation',()=>{

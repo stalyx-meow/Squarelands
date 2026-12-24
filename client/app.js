@@ -1,3 +1,4 @@
+import { installSaves } from './saves.js';
 import {installAlmanac} from './world.js';
 import {installWarAdmin} from './war.js';
 import { installIndustry, planEffects } from './industry.js';
@@ -48,7 +49,12 @@ const ui={$,escape,number,openWorld,locate,ownCities,cityBy,openResearch:()=>{se
 const industry=installIndustry(ui);
 const research=installResearch(ui);
 const bots=installBots(ui);
-const empire=installEmpire({...ui,openRail:id=>{
+const saves=installSaves({...ui,worldChanged:async()=>{session.invalidate();await refresh();}});
+const empire=installEmpire({...ui,openRailPlan:(id,x,y,upgrade)=>{
+  cityId=id;
+  openPlan(null,upgrade);
+  map.centerAt(x,y);
+},openRail:id=>{
   cityId=id; selected=null; showTab('logistics'); $('#rail-manage')?.click();
 }});
 const features=installFeatures(ui);
@@ -66,18 +72,16 @@ const almanac=installAlmanac(ui);
 function openWorld(section='living'){almanac.select(section);showTab('atlas');}
 const economy=installEconomy({...ui,drafts});
 const planning=installPlanning({...ui,map,pickBuilding:tile.pickBuilding,clearSelection:()=>{selected=mode=null;render();}});
-function openPlan(type){
+function openPlan(type,upgrade=false){
   selected=mode=null;
   showTab('world');
-  map.centerCity();
   if(type)planning.startBuild(type);
-  else if(!planning.active())$('#open-planning').click();
+  else planning.startRail(upgrade);
 }
 const tutorial=installTutorial({...ui,startFound,chooseBuild,openPlan});
 const renderLogistics=installCargo({...ui,cityBy,ownCities,openPlan:(id,type)=>{
   cityId=id;
   openPlan(type);
-  if(!type)$('#planning-panel [data-tool=rail]')?.click();
 }});
 const military=installMilitary({...ui,map,planning,ownCities,cityBy,
   clearSelection:()=>{selected=mode=null;},selectCity:id=>{cityId=id;},
@@ -107,7 +111,7 @@ dialog.addEventListener('click',e=>{
   const rect=dialog.getBoundingClientRect();
   if(e.target===dialog && (e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom))closeDialog();
 });
-async function api(url,data){const response=await fetch(url,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});const result=await response.json();if(!response.ok){const error=new Error(result.error||'请求失败');error.status=response.status;error.shortage=result.shortage;throw error;}return result;}
+async function api(url,data){const response=await fetch(url,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json',...(state?.worldEpoch?{'X-Squarelands-World':state.worldEpoch}:{})}:{},body:data?JSON.stringify(data):undefined});const result=await response.json();if(!response.ok){const error=new Error(result.error||'请求失败');error.status=response.status;error.shortage=result.shortage;throw error;}return result;}
 async function act(action,p={},message='操作已完成'){try{const result=await api('/api/action',{action,...p});session.invalidate();if(result.result?.pending)toast('正在自动调配物资，到货后执行');else if(message)toast(message);const formFor={policy:p.playerId?'player-policy':'policy-form',threshold:'threshold-form',constructionReserve:'builders-form',transportReserve:'freight-reserve-form',supplyThreshold:'supply-threshold-form',dispatchPolicy:'dispatch-policy-form',transferRule:'periodic-transfer-form',sellCity:'sale-form'}[action];if(formFor)drafts.delete(`${p.cityId}:${formFor}`);await refresh();return true;}catch(error){if(error.shortage&&!p.shortageMode)empire.shortage(error,action,p);else toast(error.message,true);return false;}}
 function resetSession(){
   military.reset();
@@ -139,7 +143,13 @@ async function refresh(){
     else if(!state)$('#auth-error').textContent=error.message;
     return;
   }
-  if(state && state.world.seed!==data.world.seed){selected=mode=null;planning.close();military.reset();economy.reset();map.reset();closeDialog();}
+  if(state && (state.worldEpoch!==data.worldEpoch || state.world.seed!==data.world.seed)){
+    selected=mode=cityId=null;tab='world';section='overview';drafts.clear();
+    planning.close();military.reset();economy.reset();map.reset();closeDialog();closeMenus();
+    $('#dialog-content').replaceChildren();
+    for(const panel of $$('.tab-panel'))panel.replaceChildren();
+    toast(t('管理员已切换世界，已返回地图','World switched. Back on the map.'));
+  }
   if(!data.world.tiles&&state)data.world.tiles=state.world.tiles;
   state=data;
   sessionKnown=true;
@@ -228,7 +238,7 @@ $('#events-button').onclick=()=>{
   openDialog(`<h2>城邦动态</h2>${state.events.map(e=>`<div class="detail-row event"><time>${new Date(e.time).toLocaleTimeString()}</time>${escape(e.message)}</div>`).join('')||`<p>${t('暂无动态','No events yet')}</p>`}`);
 };
 $('#world-info').onclick=()=>{
-  openDialog(`<h2>世界地图</h2><p>${state.world.width} × ${state.world.height} · ${t('世界种子','Seed')} ${state.world.seed}</p>
+  openDialog(`<h2>世界地图</h2><p data-no-i18n>${state.world.generatorVersion===2?t('山河与资源','Rivers & resources'):t('经典地图','Classic map')} · ${state.world.width} × ${state.world.height} · ${t('世界种子','Seed')} ${state.world.seed}</p>
   <div class="detail-row">世界人口<b>${number(state.cities.reduce((s,c)=>s+c.population,0))}</b></div>
   <div class="detail-row">活跃城邦<b>${state.cities.length}</b></div>
   <div class="detail-row">贸易挂单<b>${state.offers.length}</b></div>
@@ -466,8 +476,8 @@ function demolishDialog(c,b){
   };
 }
 function empty(icon,text,go,label){return `<div class="empty-state"><span class="empty-icon">${icon}</span>${text}${label?`<br><button class="outline spaced" data-go="${go}">${label} →</button>`:''}</div>`;}
-async function renderAdmin(){try{const data=await api('/api/admin');if(tab!=='admin')return;$('#admin-panel').innerHTML=`<div class="notice">root 操作立即影响共享世界，所有资源调整与世界操作会记录在动态中。</div><div class="row-between"><h2 class="panel-title">世界控制</h2><button class="outline" id="admin-pause">${state.paused?'恢复世界':'暂停世界'}</button></div><div class="metrics"><article class="info-card"><h3>账号</h3><div class="value">${data.users.length}</div></article><article class="info-card"><h3>城邦</h3><div class="value">${data.stats.cities}</div></article><article class="info-card"><h3>活跃合约</h3><div class="value">${data.stats.contracts}</div></article></div><div class="row-between"><button class="outline" id="admin-settings">世界参数</button><button class="outline" id="admin-shop">刷新官方商城</button><button class="outline" id="admin-password">修改 root 密码</button><button class="outline danger" id="admin-reset">重置世界</button></div><h2 class="panel-title spaced">物资发放</h2><form id="grant-form" class="form-grid"><label>目标城池<select name="cityId">${state.cities.map(c=>`<option value="${c.id}">${escape(c.name)} / ${escape(c.ownerName)}</option>`).join('')}</select></label><label>物资<select name="resource">${Object.keys(RESOURCES).map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('')}</select></label><label>发放数量<input type="number" min="1" max="1000000" name="amount" value="500" required></label><div><button class="outline spaced">确认发放</button></div></form><h2 class="panel-title spaced">账号管理</h2>${data.users.map(u=>`<div class="admin-row"><span>${escape(u.username)} <span class="tag">${u.role==='root'?'ROOT':u.banned?'已封禁':'玩家'}</span></span>${u.role!=='root'?`<button data-ban="${u.id}" data-value="${!u.banned}" class="${u.banned?'':'danger'}">${u.banned?'解封':'封禁账号'}</button>`:''}</div>`).join('')}`;
-    empire.adminControls($('#admin-panel'),data);bots.render('admin');$('#admin-settings').onclick=features.settings;installClock($('#admin-panel'),adminAct,getState,t);installWorldMode();installWarAdmin({...ui,renderAdmin});$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-reset').onclick=()=>{openDialog('<h2>重新生成世界</h2><p>所有城池、资源、订单、合约和运输会清空，账号保留。此操作无法撤销。</p><form id="reset-form"><label>输入“重置世界”确认<input name="confirm" required autocomplete="off"></label><button class="outline danger full spaced">重置世界</button></form>');$('#reset-form').onsubmit=async e=>{e.preventDefault();if(await adminAct({op:'reset',confirm:new FormData(e.target).get('confirm')})){closeDialog();selected=null;map.reset();}};};$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
+async function renderAdmin(){try{const data=await api('/api/admin');if(tab!=='admin')return;$('#admin-panel').innerHTML=`<div class="notice">root 操作立即影响共享世界，所有资源调整与世界操作会记录在动态中。</div><div class="row-between"><h2 class="panel-title">世界控制</h2><button class="primary" data-no-i18n id="admin-saves">${t('存档管理','World saves')}</button><button class="outline" id="admin-pause">${state.paused?'恢复世界':'暂停世界'}</button></div><div class="metrics"><article class="info-card"><h3>账号</h3><div class="value">${data.users.length}</div></article><article class="info-card"><h3>城邦</h3><div class="value">${data.stats.cities}</div></article><article class="info-card"><h3>活跃合约</h3><div class="value">${data.stats.contracts}</div></article></div><div class="row-between"><button class="outline" id="admin-settings">世界参数</button><button class="outline" id="admin-shop">刷新官方商城</button><button class="outline" id="admin-password">修改 root 密码</button></div><h2 class="panel-title spaced">物资发放</h2><form id="grant-form" class="form-grid"><label>目标城池<select name="cityId">${state.cities.map(c=>`<option value="${c.id}">${escape(c.name)} / ${escape(c.ownerName)}</option>`).join('')}</select></label><label>物资<select name="resource">${Object.keys(RESOURCES).map(k=>`<option value="${k}">${RESOURCES[k][0]}</option>`).join('')}</select></label><label>发放数量<input type="number" min="1" max="1000000" name="amount" value="500" required></label><div><button class="outline spaced">确认发放</button></div></form><h2 class="panel-title spaced">账号管理</h2>${data.users.map(u=>`<div class="admin-row"><span>${escape(u.username)} <span class="tag">${u.role==='root'?'ROOT':u.banned?'已封禁':'玩家'}</span></span>${u.role!=='root'?`<button data-ban="${u.id}" data-value="${!u.banned}" class="${u.banned?'':'danger'}">${u.banned?'解封':'封禁账号'}</button>`:''}</div>`).join('')}`;
+    empire.adminControls($('#admin-panel'),data);bots.render('admin');$('#admin-settings').onclick=features.settings;installClock($('#admin-panel'),adminAct,getState,t);installWorldMode();installWarAdmin({...ui,renderAdmin});$('#admin-shop').onclick=()=>adminAct({op:'refreshShop'});$('#grant-form').onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));adminAct({op:'grant',...p,amount:Number(p.amount)});};$$('[data-ban]').forEach(b=>b.onclick=()=>adminAct({op:'ban',userId:b.dataset.ban,value:b.dataset.value==='true'}));$('#admin-saves').onclick=saves.open;$('#admin-password').onclick=()=>{openDialog('<h2>修改 root 密码</h2><p>修改后所有 root 会话会失效，请重新登录。</p><form id="password-form"><label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></label><button class="primary full">保存密码</button></form>');$('#password-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin',{op:'password',password:new FormData(e.target).get('password')});closeDialog();resetSession();toast('密码已修改，请重新登录');}catch(error){toast(error.message,true);}};};
   }catch(e){toast(e.message,true);}}
 async function adminAct(p){try{await api('/api/admin',p);session.invalidate();toast('管理操作已完成');await refresh();await renderAdmin();return true;}catch(e){toast(e.message,true);return false;}}
 $('#help-button').onclick=()=>openDialog(guideHTML(state,locale.language()));

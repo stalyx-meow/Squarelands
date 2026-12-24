@@ -1,14 +1,10 @@
 import { drawLandmarks, drawHonor } from './landmarks.js';
 import { installMapExtras } from './map-extras.js';
 import { drawFlag } from './flags.js';
-import { drawTile, drawBuilding } from '/client/atlas.js';
+import { drawTile, drawBuilding, tileColor } from '/client/atlas.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const edges = [[-1,0,0,0,0,1],[1,0,1,0,1,1],[0,-1,0,0,1,0],[0,1,0,1,1,1]];
-const landColors = {
-  plain:'#a6d56b', hill:'#c8d060', plateau:'#e8c36d', mountain:'#879f94',
-  river:'#49bdd9', lake:'#48bfd5', ocean:'#3295c5'
-};
 
 function mayPan() {
   return !document.activeElement?.matches('input, textarea, select, [contenteditable="true"]')
@@ -165,7 +161,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
         overview.height = w.height;
         const pixels = overview.getContext('2d');
         for (const tile of w.tiles) {
-          pixels.fillStyle = landColors[tile.terrain];
+          pixels.fillStyle = tileColor(tile);
           pixels.fillRect(tile.x-w.minX, tile.y-w.minY, 1, 1);
         }
         overviewTiles = w.tiles;
@@ -175,7 +171,7 @@ export function installMap({ getState, current, getSelected, onSelect, isActive,
       for (let y=y0; y<y1; y++) for (let x=x0; x<x1; x++) {
         const index = (y-w.minY)*w.width + x-w.minX;
         drawTile(g, w.tiles[index], ox+x*scale, oy+y*scale, scale, scale,
-          (dx,dy) => inside(x+dx,y+dy) ? w.tiles[index+dy*w.width+dx].terrain : undefined);
+          (dx,dy) => inside(x+dx,y+dy) ? w.tiles[index+dy*w.width+dx] : undefined);
       }
     }
     g.strokeStyle = '#193d55';

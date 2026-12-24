@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {RESOURCES,TERRAINS} from '../shared/config.js';
 import {financed} from '../shared/finance.js';
+import {changeTerrain} from './landscape.js';
 const fail=m=>{throw new Error(m);};
 export function editTile(g,p){
  if(!Number.isInteger(p.x)||!Number.isInteger(p.y)||!g.inBounds(p.x,p.y))fail('无效地块坐标');
@@ -24,7 +25,8 @@ export function editTile(g,p){
   if(['input','output'].includes(k)){if(!v||typeof v!=='object'||Array.isArray(v))fail('资源属性无效');for(const [r,n]of Object.entries(v))if(!Object.hasOwn(RESOURCES,r)||r==='money'||!Number.isFinite(n)||n<0||n>1000000)fail('资源属性无效');}
   else if(!['workers','power','housing','storage','comfort','education'].includes(k)||!Number.isFinite(v)||v<(k==='comfort'?-100:0)||v>1000000||(['workers','housing','storage'].includes(k)&&!Number.isInteger(v)))fail('建筑属性超出范围');
  }
- if(p.terrain!==undefined)tile.terrain=p.terrain;if(p.deposit!==undefined)tile.deposit=p.deposit;
+ if(p.terrain!==undefined)changeTerrain(tile,p.terrain,g.nearWater(tile.x,tile.y));
+ if(p.deposit!==undefined)tile.deposit=p.deposit;
  if(p.ownerCityId!==undefined){if(target)g.state.claims[key]=target.id;else delete g.state.claims[key];}
  if(p.buildingType!==undefined||p.level!==undefined||p.overrides!==undefined||p.ownerCityId!==undefined){
   if(old)old.c.buildings=old.c.buildings.filter(b=>b.id!==old.b.id);

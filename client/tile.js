@@ -4,6 +4,7 @@ import { buildingInfo } from './industry.js';
 import {RESOURCES} from '/shared/config.js';
 import {buildingDefinition} from '/shared/building-stats.js';
 import {drawTile, drawBuilding} from './atlas.js';
+import {terrainFactor} from '/shared/geography.js';
 
 const neighbors = (x,y) => [[x+1,y],[x-1,y],[x,y+1],[x,y-1]];
 const water = terrain => ['river','lake','ocean'].includes(terrain);
@@ -11,6 +12,18 @@ const at = (x,y) => item => item.x===x && item.y===y;
 const row = (label,value) => `<div class="detail-row">${label}<strong>${value}</strong></div>`;
 const button = (id,label,style='primary') =>
   `<button type="button" class="${style} full spaced" id="${id}">${label}</button>`;
+const biomeNames={
+  forest:['森林','Forest'],grassland:['草原','Grassland'],desert:['沙漠','Desert'],
+  snow:['雪原','Snowfield'],wetland:['湿地','Wetland']
+};
+const terrainNames={
+  plain:['平原','Plain'],hill:['丘陵','Hill'],plateau:['高原','Plateau'],
+  mountain:['山脉','Mountain'],river:['河流','River'],lake:['湖泊','Lake'],ocean:['海洋','Ocean']
+};
+const biomeBuildings={forest:['lumber'],grassland:['farm','vegetableFarm'],
+  desert:['solar'],snow:['wind'],wetland:['farm','vegetableFarm']};
+const depositNames={iron:['铁矿','Iron'],coal:['煤矿','Coal'],copper:['铜矿','Copper'],
+  gold:['金矿','Gold'],silver:['银矿','Silver'],rare:['稀土','Rare earth'],oil:['石油','Oil']};
 
 export function installTile({
   $, getState, current, escape, number, act, api, openDialog, closeDialog, toast, language,
@@ -105,11 +118,22 @@ export function installTile({
     const {terrains,buildings,rules,economy}=s.settings, terrain=terrains[tile.terrain];
     const claim=s.cities.find(c=>c.id===s.claims[`${x},${y}`]), mine=claim?.owner===s.user.id;
     const building=claim?.buildings.find(at(x,y)), center=claim && at(x,y)(claim);
-    const title=center?escape(claim.name):building?buildings[building.type].name:terrain.name;
-    const bonus=Object.entries(terrain.bonus).map(([k,v])=>`${buildings[k]?.name || t('采矿','Mining')} × ${v}`);
-    if (!water(tile.terrain) && nearWater(x,y))
+    const terrainName=terrainNames[tile.terrain]?t(...terrainNames[tile.terrain]):terrain.name;
+    const biomeName=!water(tile.terrain) && biomeNames[tile.biome] && t(...biomeNames[tile.biome]);
+    const title=center?escape(claim.name):building?buildings[building.type].name:biomeName||terrainName;
+    const localizedBuilding=type=>buildings[type]?
+      t(buildings[type].name,globalThis.SquarelandsI18n.translate(buildings[type].name,'en')):t('采矿','Mining');
+    const biomeTypes=biomeName?biomeBuildings[tile.biome]:[];
+    const bonus=Object.entries(terrain.bonus).filter(([type])=>
+      !biomeTypes.some(candidate=>candidate===type || type==='farm'&&candidate==='vegetableFarm'))
+      .map(([type,value])=>`${localizedBuilding(type)} × ${value}`);
+    if (!water(tile.terrain) && !biomeTypes.includes('farm') && nearWater(x,y))
       bonus.push(t('临水农田','Waterside farms')+' +'+Math.round(economy.waterFarmBonus*100)+'%');
     if (water(tile.terrain)) bonus.push(t('水面可铺设铁路，不能建造建筑。','Water supports railways, but no buildings.'));
+    if (biomeName) for(const type of biomeTypes) {
+      const multiplier=terrainFactor(s,x,y,type,buildings[type]);
+      bonus.push(`${localizedBuilding(type)} × ${Number(multiplier.toFixed(4))}`);
+    }
     let actions='';
     if (center) {
       actions=row(t('城市等级','City level'),`Lv.${claim.level}`)+row(t('居民人口','Population'),number(claim.population));
@@ -134,8 +158,12 @@ export function installTile({
     panel.innerHTML=`
       <div class="tile-preview"><canvas id="tile-canvas" width="300" height="96"></canvas><span class="tile-coord">${x}, ${y}</span></div>
       <div class="tile-title"><h2>${title}</h2><span class="tag">${mine?t('我的领地','Mine'):claim?t('他人领地','Claimed'):t('无主土地','Unclaimed')}</span></div>
-      ${center||building?row(t('地形','Terrain'),terrain.name):''}
-      ${tile.deposit?row(t('矿藏','Deposit'),RESOURCES[tile.deposit][0]):''}
+      ${center||building||biomeName?row(t('地形','Terrain'),terrainName):''}
+      ${biomeName&&(center||building)?row(t('生物群系','Biome'),biomeName):''}
+      ${Number.isFinite(tile.elevation)?row(t('海拔','Elevation'),`${number(tile.elevation)} m`):''}
+      ${Number.isFinite(tile.temperature)&&Number.isFinite(tile.rainfall)?row(t('气温 / 降水','Temperature / rainfall'),`${number(tile.temperature)} °C · ${number(tile.rainfall)} mm/${t('年','yr')}`):''}
+      ${!water(tile.terrain)&&Number.isFinite(tile.fertility)?row(t('土壤肥力（参考）','Fertility (reference)'),`${number(tile.fertility)} / 100`):''}
+      ${tile.deposit?row(t('矿藏','Deposit'),depositNames[tile.deposit]?t(...depositNames[tile.deposit]):RESOURCES[tile.deposit]?.[0]||tile.deposit):''}
       ${claim&&!center?row(t('所属城池','City'),escape(claim.name)):''}
       ${claim&&!mine?row(t('领主','Owner'),escape(claim.ownerName)):''}
       ${bonus.length?`<div class="buff-box">${bonus.join(' · ')}</div>`:''}
@@ -187,7 +215,7 @@ export function installTile({
       const cost=clientBuildingCost(type), hint=locked?t('科研解锁','Requires')+' · '+t(...TECHS[tech].name):requirement(d);
       const reason=site||locked?hint:'';
       const short=Object.entries(cost).some(([k,v])=>c.stock[k]-(plan?.cost[k]||0)<v);
-      const bonus=tile && terrains[tile.terrain].bonus[d.mine?'mine':type==='vegetableFarm'?'farm':type];
+      const bonus=tile && terrainFactor(s,x,y,type,d);
       const priority=reason?4:short?3:site&&(d.deposit||d.waterSource)?0:bonus>1?1:2;
       return {type,d,cost,hint,reason,short,priority};
     }).filter(({d,reason,short})=>category==='全部' || (category==='可建造'?!reason&&!short:d.category===category))

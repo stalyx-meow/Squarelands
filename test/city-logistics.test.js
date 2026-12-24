@@ -5,7 +5,7 @@ import { tickFeatures,requestSupply } from '../server/features.js';
 import { applySettings } from '../server/settings.js';
 import { buildingStats } from '../shared/building-stats.js';
 const player={id:'owner',username:'Owner',role:'player'},other={id:'other',username:'Other',role:'player'};
-function setup(){const g=new Game(createState(123));for(const t of g.state.world.tiles){t.terrain='plain';t.deposit=null;}g.tick();return g;}
+function setup(){const g=new Game(createState(123));for(const t of g.state.world.tiles){t.terrain='plain';t.deposit=null;delete t.biome;}g.tick();return g;}
 function city(g,x=5,user=player){const source=g.state.cities.find(c=>c.owner===user.id&&c.stock.wood>=70);const c=g.city(user,g.found(user,{x,y:5,name:`City ${x}`,sourceCityId:source?.id}));c.readyAt=null;delete c.foundingSource;if(source)source.transportWorkers=0;c.stock.money=10000;c.transportReserve=0;c.autoSupply=false;return c;}
 function action(g,c,type,p){return g.action(player,type,{cityId:c.id,...p});}
 test('builders are reserved from production and freight, can build during labor shortage and are never double-counted',()=>{

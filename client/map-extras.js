@@ -1,7 +1,8 @@
 import { drawMissions, drawTraffic } from './network-map.js';
 import { EMISSIONS, adjacency, siteIndex } from '../shared/industry.js';
+import { tileColor } from './atlas.js';
 // All coordinates used here are world tiles, including negative expansion bounds.
-const terrain = { plain:'#a1c963', hill:'#d3c964', plateau:'#ebb970', mountain:'#83928c', ocean:'#397cb1', river:'#58d0ea', lake:'#57bbcf' };
+const legacyTerrain = { plain:'#a1c963', hill:'#d3c964', plateau:'#ebb970', mountain:'#83928c', ocean:'#397cb1', river:'#58d0ea', lake:'#57bbcf' };
 const ores = {
   iron:['#a2d5ee','铁','Fe'], coal:['#475262','煤','C'], copper:['#f79852','铜','Cu'], gold:['#ffd445','金','Au'],
   silver:['#f3f9ff','银','Ag'], rare:['#d59afc','稀土','RE'], oil:['#645086','油','Oil']
@@ -227,7 +228,7 @@ function makeTerrain(w) {
   cache.width=w.width;cache.height=w.height;
   const ctx=cache.getContext('2d');
   for (const t of w.tiles) {
-    ctx.fillStyle=terrain[t.terrain];
+    ctx.fillStyle=t.biome?tileColor(t):legacyTerrain[t.terrain];
     ctx.fillRect(t.x-w.minX,t.y-w.minY,1,1);
   }
   return cache;

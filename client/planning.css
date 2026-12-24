@@ -14,6 +14,12 @@
 .plan-tools {display:flex;padding:3px;gap:2px;background:#e9dbb9;border-radius:7px}
 .plan-tools button {flex:1;font-size:13px;min-height:34px;border-radius:5px;white-space:nowrap}
 .plan-tools button[aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.plan-rail-modes {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.plan-rail-modes button {font-weight:700;font-size:14px;min-height:37px;border:1px solid #cbb990;border-radius:6px;background:#fffaf0;color:var(--ink)}
+.plan-rail-modes button:is(:hover,:focus-visible) {background:#fff4d2;border-color:#bd8c35}
+.plan-rail-modes button[aria-pressed=true] {background:var(--gold);border-color:#ad7922;box-shadow:inset 0 -2px #bd8c35}
+.plan-rail-modes [data-rail-mode=removeRail] {color:var(--danger)}
+.plan-rail-modes [data-rail-mode=removeRail][aria-pressed=true] {background:#a23c2b;border-color:#702719;color:#fff8e8;box-shadow:inset 0 -2px #702719}
 .plan-body {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .plan-pick {width:100%;text-align:left;border:1px solid #cbb990;border-radius:7px;padding:5px 8px;background:#fffaf0;color:var(--ink)}
 .plan-selection {display:grid;flex:1;gap:1px;line-height:1.25}
@@ -32,6 +38,12 @@
 .plan-total,.plan-warning {padding:7px 9px;background:#e2eccd;border-radius:6px;margin-top:6px;color:#1d5139}
 .plan-warning {background:#ffe1ca;color:var(--danger)}
 .plan-warning button {text-decoration:underline;font-weight:700;padding:4px}
+#plan-supply-review {font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#plan-supply-review article {padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#fff8e6;margin:12px 0}
+#plan-supply-review article p {margin:5px 0}
+#plan-supply-review article small {display:block;color:var(--muted);font-size:13px}
+#plan-supply-review article button {margin-top:10px}
+#plan-supply-review button:disabled {opacity:.5;cursor:default}
 #plan-estimate p {margin:4px 0}
 #planning-panel footer {border-top:1px solid var(--line);padding-top:8px;gap:4px}
 #planning-panel footer button:not(.primary) {font-size:13px;flex:1;min-height:38px}

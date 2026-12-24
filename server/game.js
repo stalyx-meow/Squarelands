@@ -4,6 +4,7 @@ import { advanceClock, clockView, initClock, simulationTime } from './clock.js';
 import { capacityFor, occupied } from '../shared/storage.js';
 import { migrateStorage, roomFor, inboundStock, storageView, startPower, ensureRoom } from './storage.js';
 import { botAction, botView, tickBots } from './bots.js';
+import { restoreClosedOrders } from './bot-orders.js';
 import { settleBudget } from './balance.js';
 import { abandonCity } from './abandon.js';
 import {VERSION} from '../shared/release.js';
@@ -21,6 +22,7 @@ import { priceHistory, restock, shopView, tradeShop } from './shop.js';
 import { contractView, renewContract, settleContracts } from './contracts.js';
 import { featureAction, requestSupply, tickFeatures, territoryCapacity, supplyLimit, saleLimit } from './features.js';
 import {buildingDefinition} from '../shared/building-stats.js';
+import {terrainFactor,nearWater} from '../shared/geography.js';
 import {territoryAction} from './territory.js';
 import {politicsAction} from './politics.js';
 import {railAction,fastRoutes} from './infrastructure.js';
@@ -54,6 +56,7 @@ export class Game {
     initSeasons(this);
     initFinance(this);
     this.state.livingVersion=1;
+    restoreClosedOrders(this);
   }
   now() { return simulationTime(this); }
   get config(){return this.state.settings;}
@@ -63,6 +66,11 @@ export class Game {
   tile(x,y) { const {width,minX=0,minY=0}=this.state.world; return this.inBounds(x,y)?this.state.world.tiles[(y-minY)*width+x-minX]:undefined; }
   log(message, owner = null) { this.state.events.unshift({id:id(),time:Date.now(),message,owner}); this.state.events.length=Math.min(150,this.state.events.length); }
   city(user, cityId) { const c=this.state.cities.find(c=>c.id===cityId); if(!c || c.owner!==user.id) fail('找不到属于你的城市'); return c; }
+  cityLimit(owner) {
+    const faction=this.state.bots?.factions?.[owner];
+    if (!faction) return this.config.rules.maxCities;
+    return faction.expand ? faction.maxCities??Infinity : 1;
+  }
   chronicle(kind,info) { chronicle(this,kind,info); }
   merit(owner,key,amount) { merit(this,owner,key,amount); }
   financeLeagueLocked(id) { return financeLeagueLocked(this,id); }
@@ -114,14 +122,14 @@ export class Game {
   transportAvailable(c) { return Math.max(0,this.workers(c)-Math.max(c.constructionReserve??4,this.constructionBusy(c))-(c.transportWorkers||0)-Math.min(this.operatingDemand(c),this.operatingWorkers(c))); }
   available(c) { return this.operatingWorkers(c)-this.operatingDemand(c); }
   constructionAvailable(c) { return Math.max(0,this.workers(c)-Math.max(c.transportReserve??4,c.transportWorkers||0)-this.constructionBusy(c)-Math.min(this.operatingDemand(c),this.operatingWorkers(c))); }
-  nearWater(x,y) { return [[x+1,y],[x-1,y],[x,y+1],[x,y-1]].some(([xx,yy])=>this.inBounds(xx,yy)&&['river','lake'].includes(this.tile(xx,yy)?.terrain)); }
+  nearWater(x,y) { return nearWater(this.state.world,x,y); }
   found(user, {x,y,name,sourceCityId}) {
     if(!Number.isInteger(x)||!Number.isInteger(y)||!this.inBounds(x,y)) fail('请选择有效地块');
     if(!['plain','hill','plateau'].includes(this.tile(x,y).terrain)) fail('城池只能建在平原、丘陵或高原');
     if(this.state.claims[`${x},${y}`]) fail('此地已属于其他城市');
     if(this.state.cities.some(c=>Math.max(Math.abs(c.x-x),Math.abs(c.y-y))<=2)) fail('城池之间至少间隔三个单元格');
     const owned=this.state.cities.filter(c=>c.owner===user.id);
-    if(owned.length>=this.config.rules.maxCities) fail('城池数量已达到服务器上限');
+    if(owned.length>=this.cityLimit(user.id)) fail('城池数量已达到服务器上限');
     if(owned.length) { const source=this.city(user,sourceCityId); this.ready(source); if(this.available(source)<this.config.rules.foundingWorkers) fail('建立新城所需空闲工人不足'); this.pay(source,this.config.rules.foundingCost,'construction'); source.transportWorkers=(source.transportWorkers||0)+this.config.rules.foundingWorkers; }
     const c={id:id(),owner:user.id,ownerName:user.username,name:String(name||'新城').trim().slice(0,18)||'新城',x,y,level:1,population:this.config.rules.startPopulation,comfort:65,education:0,stock:{...this.config.startStock},buildings:[],policy:{embargo:false,tariff:0},readyAt:this.now()+this.config.rules.foundingSeconds*1000,rates:{},efficiency:1};
     if(owned.length) { c.stock={...this.config.colonyStock};c.foundingSource=sourceCityId;c.foundingWorkers=this.config.rules.foundingWorkers; }
@@ -237,6 +245,9 @@ export class Game {
   action(user,action,p={}) {
     const snapshot=structuredClone(this.state);
     try{return this.coreAction(user,action,p);}catch(error){if(error.supply){const before=snapshot.cities.find(c=>c.id===error.supply.cityId),after=this.state.cities.find(c=>c.id===error.supply.cityId);if(before&&after)error.supply.cost=Object.fromEntries(Object.entries(error.supply.cost).map(([k,v])=>[k,v+Math.max(0,before.stock[k]-after.stock[k])]));}restoreState(this.state,snapshot);
+      // Plans have their own reviewed batch quote. A failed job must not fall
+      // back to the single-action purchase or dispatch path.
+      if(action==='plan')throw error;
       if(error.supply&&p.shortageMode==='supply'&&!this.state.paused&&!this.state.pendingActions.some(a=>a.cityId===error.supply.cityId)){
         const c=this.city(user,error.supply.cityId);
         if(requestSupply(this,c,error.supply.cost,this.now(),true)){
@@ -342,7 +353,7 @@ export class Game {
       let comfort=this.config.economy.baseComfort,education=0,housing=this.config.economy.housing;
       for(const {building:b,def:base} of active){
         const {def,emission}=productionProfile(c,b,base,known,index);
-        let scale=b.level*labor;const tile=this.tile(b.x,b.y);scale*=this.config.terrains[tile.terrain].bonus[b.type==='vegetableFarm'?'farm':b.type]||(def.mine?this.config.terrains[tile.terrain].bonus.mine:1)||1;if(['farm','vegetableFarm'].includes(b.type)&&this.nearWater(b.x,b.y))scale*=1+this.config.economy.waterFarmBonus;
+        let scale=b.level*labor*terrainFactor(this.state,b.x,b.y,b.type,def);
         const input={...def.input};
         if(input.water && ['farm','vegetableFarm','ranch'].includes(b.type))input.water*=life.water;
         const efficient=def.category==='工业'&&works.programs?.efficiency?.completedAt;

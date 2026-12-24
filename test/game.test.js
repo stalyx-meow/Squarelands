@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Game, createState } from '../server/game.js';
 import { makeWorld } from '../server/world.js';
 const alice={id:'alice',username:'青川',role:'player'},bob={id:'bob',username:'河港',role:'player'},third={id:'third',username:'关隘',role:'player'};
-function setup(){const state=createState(100);state.world.tiles.forEach(t=>{t.terrain='plain';t.deposit=null;});const game=new Game(state);game.tick();return game;}
+function setup(){const state=createState(100);state.world.tiles.forEach(t=>{t.terrain='plain';t.deposit=null;delete t.biome;});const game=new Game(state);game.tick();return game;}
 function city(game,user,x=5,y=5){const id=game.found(user,{x,y,name:user.username,sourceCityId:game.state.cities.find(c=>c.owner===user.id)?.id});const c=game.state.cities.find(c=>c.id===id);c.readyAt=null;return c;}
 function advance(game,seconds){const start=Date.now();game.state.lastTick=start;for(let i=2;i<=seconds;i+=2)game.tick(start+i*1000);}
 test('map generation is deterministic and includes all terrains and deposits',()=>{const a=makeWorld(42);assert.deepEqual(a,makeWorld(42));assert.equal(a.tiles.length,1280);assert.equal(new Set(a.tiles.map(t=>t.terrain)).size,7);assert.equal(new Set(a.tiles.map(t=>t.deposit).filter(Boolean)).size,7);});

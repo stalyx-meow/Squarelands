@@ -21,6 +21,7 @@ export function renderCity(c, panel, {
   const timeLeft = end => duration((end - now()) / 1000);
   const maxLevel = c.level >= rules.maxCityLevel;
   const pending = state.pendingActions.find(p => p.cityId === c.id);
+  const waitingJobs = pending?.action==='plan' && pending.params.items.length;
   panel.innerHTML = `
     <div class="row-between">
       <h2 class="panel-title" data-no-i18n>${escape(c.name)} <span class="tag">Lv.${c.level} / ${rules.maxCityLevel}</span> ${c.specialization?`<span class="tag">${t(...SPECIALIZATIONS[c.specialization].name)}</span>`:''}</h2>
@@ -29,7 +30,9 @@ export function renderCity(c, panel, {
       </button>
     </div>
     ${c.readyAt ? `<div class="notice">${t('城池奠基中，建成后即可建设设施', 'Preparing your city. Building unlocks in')} · ${timeLeft(c.readyAt)}</div>` : ''}
-    ${pending ? `<div class="notice row-between">${t('正在等待物资到达，随后将自动执行操作。', 'Your queued action will run when supplies arrive.')}
+    ${pending ? `<div class="notice row-between">${waitingJobs
+      ? t(`${waitingJobs} 项施工等候到货复核。取消等待后，已发出的物资仍会送达。`, `Pending construction (${waitingJobs}) will be checked on arrival. Canceling still lets the cargo arrive.`)
+      : t('正在等待物资到达，随后将自动执行操作。', 'Your queued action will run when supplies arrive.')}
       <button id="cancel-pending" class="outline">${t('取消等待', 'Cancel action')}</button></div>` : ''}
     <div class="tabs spaced" data-no-i18n>
       ${Object.entries(sections).map(([key, label]) => `<button data-section="${key}" aria-pressed="${section === key}" class="${section === key ? 'active' : ''}">${label}</button>`).join('')}
