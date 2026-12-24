@@ -3,10 +3,12 @@ import { learningBlock, missingFacilities, REQUIRED_TECH } from '../shared/resea
 import { researchView, techIds } from './research.js';
 import { materialOrder } from './bot-growth.js';
 
+const foodChain=['stapleMill','ranch','meatPlant'];
+
 // These preferences guide independent factions only. A colony with a different
 // local resource base can complement its capital instead of copying it.
 export const focuses = {
-  farming: { direction:'agriculture', projects:['irrigation','greenhouse','agronomy'], works:['ranch','foodworks'] },
+  farming: { direction:'agriculture', projects:['irrigation','greenhouse','agronomy'], works:foodChain },
   mining: { direction:'mining', projects:['smelting','mechanics','thermal','grid'], works:['iron','coal','blastFurnace','copper','copperSmelter'] },
   industry: { direction:'industry', projects:['smelting','mechanics','automation','thermal','grid'], works:['steelworks','machineFactory','chipFab','station'] },
   commercial: { direction:'commerce', projects:['railway','education','aviation','highSpeedRail'], works:['mall','station'] },
@@ -46,10 +48,15 @@ export function industrialBuildings(game,c,f,plots) {
   const deferServices=!f.trade && game.cityLimit(f.id)>1 && !game.state.cities.some(city=>city.owner===f.id && city!==c && !city.readyAt);
   const deposits=plots.map(t=>t.deposit).filter(k=>k && k!=='oil');
   const options=['lumber','quarry'];
+  const candidates=()=>[...new Set(options)].filter(type=>{
+    if (type==='stapleMill') return has(c,'farm') && !has(c,'foodworks');
+    if (type==='meatPlant') return has(c,'ranch') && !has(c,'foodworks');
+    return true;
+  });
   // Staple food and clothing must be sustainable before the starter stocks
   // run out. Waiting for level three can leave a closed city with no tax base.
   if (!f.trade || f.profile==='farming' || c.level>=2 && (f.profile==='peaceful' || f.expand)) {
-    options.push('ranch','foodworks','textile');
+    options.push(...foodChain,'textile');
   }
   // Another city can fuel a furnace that has no local coal deposit.
   if (!f.trade && deposits.includes('coal') && !has(c,'coal')) {
@@ -57,7 +64,7 @@ export function industrialBuildings(game,c,f,plots) {
     if (has(c,'blastFurnace') || network.some(city=>has(city,'blastFurnace')) && !network.some(city=>has(city,'coal')))
       options.unshift('coal');
   }
-  if (!f.trade && c.level<3 && c.level<game.config.rules.maxCityLevel) return [...new Set(options)];
+  if (!f.trade && c.level<3 && c.level<game.config.rules.maxCityLevel) return candidates();
   if (!f.trade && c.level>=2) {
     options.push('iron');
     if (has(c,'iron')) options.push('blastFurnace');
@@ -83,9 +90,9 @@ export function industrialBuildings(game,c,f,plots) {
     }
     if (focus.direction==='mining') options.push(...deposits);
     if (!deferServices) options.push('park');
-    options.push('ranch','foodworks');
+    options.push(...foodChain);
   } else if (f.profile==='mining') options.push(...deposits);
-  return [...new Set(options)];
+  return candidates();
 }
 
 export function researchPlan(game,c,f,budget) {

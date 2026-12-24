@@ -13,6 +13,7 @@ export function editTile(g,p){
  const old=g.state.cities.flatMap(c=>c.buildings.map(b=>({c,b}))).find(v=>v.b.x===p.x&&v.b.y===p.y);
  const type=p.buildingType===undefined?old?.b.type:p.buildingType;
  if(type&&(!Object.hasOwn(g.config.buildings,type)||center))fail('无效建筑类型或城池中心');
+ if(type && g.config.buildings[type].legacy && old?.b.type!==type)fail('旧版建筑不能新建');
  if(type && g.config.buildings[type].military && !g.state.military.enabled)fail('请先开启合作世界');
  const city=p.ownerCityId===undefined?(old?.c||g.state.cities.find(c=>c.id===g.state.claims[key])):target;
  if(old&&(city!==old.c||type!==old.b.type)&&financed(old.c,old.b.id,g.state))fail('请先结清融资 / Settle financing first');

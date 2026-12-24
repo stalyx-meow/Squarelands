@@ -117,7 +117,23 @@ export async function checkIndustry(browser,url,password){
     await click('#build-tabs [data-category="工业"]');
     await show('[data-build=steelworks]:enabled');
     await show('[data-build=machineFactory]:disabled');
+    assert.equal(await page.locator('[data-build=foodworks]').count(),0);
+    const mill=await page.locator('[data-build=stapleMill]:enabled').innerText();
+    const meat=await page.locator('[data-build=meatPlant]:enabled').innerText();
+    assert.match(mill,/主食 16/);assert.match(mill,/粮食 8/);assert.doesNotMatch(mill,/生肉|肉制品/);
+    assert.match(meat,/肉制品 6/);assert.match(meat,/生肉 4/);assert.doesNotMatch(meat,/粮食|主食/);
     await inspect('buildings','#dialog-content');
+    await click('#close-dialog');
+    // A blueprint stored before the split needs a one-tile replacement.
+    const key='squarelands.layouts.1.'+(await state()).user.id;
+    const layout=[{name:'旧版蓝图',pieces:[{kind:'build',type:'foodworks',x:tiles[5].x-site.x,y:tiles[5].y-site.y}]}];
+    await page.evaluate(([key,value])=>localStorage.setItem(key,JSON.stringify(value)),[key,layout]);
+    await click('[data-tool=layout]');
+    await click('[data-cmd=load]');
+    await click('[data-replace-plant=meatPlant]');
+    await show('#plan-confirm:enabled');
+    assert.match(await page.locator('#plan-estimate').innerText(),/肉制品 \d+/);
+    assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),layout);
     assert.deepEqual(errors,[]);
     console.log('2.3 产业网页联测通过（专业化、转型、科研、生产关系图与建造解锁）');
   } finally {await page.close();}

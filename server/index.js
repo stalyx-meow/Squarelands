@@ -1,5 +1,5 @@
 import { SaveSlots, MAX_IMPORT_BYTES } from './save-slots.js';
-import { quotePlanSupply } from './planning.js';
+import { quoteFoundingSupply, quotePlanSupply } from './planning.js';
 import { ensureRoom } from './storage.js';
 import { clockDue, controlClock, restartClock } from './clock.js';
 import {VERSION} from '../shared/release.js';
@@ -147,6 +147,7 @@ async function dispatch(req,res){
       const p=await body(req,upload?MAX_IMPORT_BYTES:undefined);
       if(requestedEpoch!==epoch())return json(409,{error:'世界已切换，请刷新后重试 / World switched. Refresh and retry.'});
       if(url.pathname==='/api/plan-supply')return json(200,quotePlanSupply(game,user,p));
+      if(url.pathname==='/api/founding-supply')return json(200,quoteFoundingSupply(game,user,p));
       if(catalog||upload){
         // Uploads may outlast a concurrent logout or password change.
         const current=sessions.get(token);

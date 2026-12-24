@@ -27,10 +27,15 @@ function marketQuote(game,city,{cost,shortfall}) {
   return market;
 }
 
-// Include only the deliveries needed to cover the shortfall, in arrival
-// order. A later unrelated shipment must not delay an already funded plan.
-function deliveries(game,city,{shortfall}) {
+// Called on a trial state or inside Game.action's transaction. A partial
+// dispatch must be rolled back if the whole cost cannot be covered.
+function dispatchRequired(game,city,{cost,shortfall},now) {
+  if(game.state.pendingActions.some(p=>p.cityId===city.id)) throw new Error('本城已有等待中的操作 / This city already has a pending action');
   const remaining={...shortfall},required=[];
+  const missing=Object.fromEntries(Object.entries(shortfall).map(([k,n])=>[k,Math.max(0,Math.ceil(n-inboundAmount(game,city,k)))]));
+  ensureRoom(game,city,missing);
+  requestSupply(game,city,cost,now,true);
+  // Include existing cargo, but don't wait for later unrelated shipments.
   const inbound=game.state.shipments.filter(s=>s.to===city.id && s.status==='transit' && !s.military)
     .sort((a,b)=>a.arriveAt-b.arriveAt);
   for (const trip of inbound) {
@@ -60,16 +65,12 @@ function dispatched(game,start) {
 function supplyQuote(game,city,quote) {
   const supply={fee:0,seconds:0,loads:[]};
   try {
-    if(game.state.pendingActions.some(p=>p.cityId===city.id)) throw new Error('本城已有等待中的操作 / This city already has a pending action');
-    const missing=Object.fromEntries(Object.entries(quote.shortfall).map(([k,n])=>[k,Math.max(0,Math.ceil(n-inboundAmount(game,city,k)))]));
-    ensureRoom(game,city,missing);
     // Simulate the real dispatch on an isolated state so each donor sees the
     // workers, train slots and warehouse space already used by earlier loads.
     const trial=Object.create(game);
     trial.state=structuredClone(game.state);
     const target=trial.state.cities.find(c=>c.id===city.id), now=game.now();
-    requestSupply(trial,target,quote.cost,now,true);
-    const trips=deliveries(trial,target,quote);
+    const trips=dispatchRequired(trial,target,quote,now);
     supply.seconds=Math.max(0,Math.ceil((trips.at(-1).arriveAt-now)/1000));
     supply.loads=dispatched(trial,game.state.shipments.length);
     supply.fee=supply.loads.reduce((sum,load)=>sum+load.fee,0);
@@ -84,34 +85,57 @@ export function planSources(game,city,quote) {
   return {shortfall:quote.shortfall,supply:supplyQuote(game,city,quote),market:marketQuote(game,city,quote)};
 }
 
+export function foundingNeeds(game,city) {
+  const cost=game.config.rules.foundingCost,shortfall={};
+  for(const [key,need] of Object.entries(cost))if(need>city.stock[key])shortfall[key]=need-city.stock[key];
+  return {cost,shortfall};
+}
+
 const approved=(actual,limit)=>Number.isFinite(limit) && actual<=limit;
 const changed=()=>{throw new Error('补货报价已变化，请重新确认 / Supply quote changed. Review before confirming.');};
-export function supplyPlan(game,user,city,{shortageMode,expectedSupply:expected,items},quote) {
-  if (!expected || expected.error) changed();
+function supplyConstruction(game,user,city,{shortageMode,expectedSupply:expected},quote,action,params) {
+  if (expected!==undefined && (!expected || expected.error)) changed();
   if (shortageMode==='market') {
     const market=marketQuote(game,city,quote);
     if (market.error) throw new Error(market.error);
-    if (!approved(market.cost,expected.cost) || !isDeepStrictEqual(market.items,expected.items) ||
-        Object.entries(market.unitCents).some(([k,cents])=>!approved(cents,expected.unitCents?.[k]))) changed();
+    if (expected && (!approved(market.cost,expected.cost) || !isDeepStrictEqual(market.items,expected.items) ||
+        Object.entries(market.unitCents).some(([k,cents])=>!approved(cents,expected.unitCents?.[k])))) changed();
     for (const [resource,amount] of Object.entries(market.items)) {
       tradeShop(game,city,{resource,amount,side:'buy',expectedCents:market.unitCents[resource]});
     }
     return;
   }
   if (shortageMode!=='supply') changed();
-  const supply=supplyQuote(game,city,quote);
-  if (supply.error) throw new Error(supply.error);
-  if (!approved(supply.fee,expected.fee) || !Array.isArray(expected.loads) || supply.loads.length!==expected.loads.length ||
-      supply.loads.some(({fee,...load},i)=>{
+  const now=game.now(),start=game.state.shipments.length;
+  const deliveryIds=dispatchRequired(game,city,quote,now).map(trip=>trip.id);
+  const loads=dispatched(game,start),fee=loads.reduce((sum,load)=>sum+load.fee,0);
+  if (expected && (!approved(fee,expected.fee) || !Array.isArray(expected.loads) || loads.length!==expected.loads.length ||
+      loads.some(({fee,...load},i)=>{
         const {fee:limit,...accepted}=expected.loads[i]||{};
         return !approved(fee,limit) || !isDeepStrictEqual(load,accepted);
-      })) changed();
-  const now=game.now(),start=game.state.shipments.length;
-  requestSupply(game,city,quote.cost,now,true);
-  if (!isDeepStrictEqual(dispatched(game,start),supply.loads)) changed();
-  const deliveryIds=deliveries(game,city,quote).map(trip=>trip.id);
+      }))) changed();
   game.state.pendingActions.push({id:randomUUID(),cityId:city.id,user:{id:user.id,username:user.username,role:user.role},
-    action:'plan',params:{cityId:city.id,items:structuredClone(items),expectedCost:quote.cost},cost:quote.cost,deliveryIds,createdAt:now});
-  game.log(`${city.name}：等待物资到达后复核 ${items.length} 项施工计划`,city.owner);
+    action,params,cost:quote.cost,deliveryIds,createdAt:now});
+  const task=action==='plan'?` ${params.items.length} 项施工计划`:'建城条件';
+  game.log(`${city.name}：等待物资到达后复核${task}`,city.owner);
   return {pending:true};
+}
+
+export function supplyPlan(game,user,city,params,quote) {
+  if (!params.expectedSupply) changed();
+  return supplyConstruction(game,user,city,params,quote,'plan',{
+    cityId:city.id,items:structuredClone(params.items),expectedCost:quote.cost
+  });
+}
+
+export function supplyFounding(game,user,city,params) {
+  const quote=foundingNeeds(game,city);
+  if (!Object.keys(quote.shortfall).length) {
+    if (params.expectedSupply!==undefined) changed();
+    return;
+  }
+  const {x,y,name}=params;
+  return supplyConstruction(game,user,city,params,quote,'found',{
+    x,y,name,sourceCityId:city.id,expectedCost:{...quote.cost}
+  });
 }

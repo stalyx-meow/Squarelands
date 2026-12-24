@@ -4,6 +4,7 @@ import { releaseResearchCity } from './research.js';
 import { tradeShop } from './shop.js';
 import { cancelOrder } from './market.js';
 import { storageGroup, occupied } from '../shared/storage.js';
+import { foodSplitIssue } from '../shared/planning.js';
 import { dispatchCargo, inboundAmount, previewDispatch, commitDispatch } from './cargo.js';
 import { botLoadLimit, freightReserve, needsRestock } from './bot-rail.js';
 import { randomUUID } from 'node:crypto';
@@ -32,7 +33,7 @@ export function featureAction(game,user,action,p){
     if(game.state.messages.some(m=>m.from===user.id&&Date.now()-m.time<2000))fail('发送消息需间隔 2 秒');
     game.state.messages.push({id:randomUUID(),from:user.id,name:user.username,allianceId:alliance?.id??null,to:p.recipient?.id??null,toName:p.recipient?.username??null,text,time:Date.now()});game.state.messages=game.state.messages.slice(-500);return true;
   }
-  const actions=['unlock','threshold','autoSupply','convertFarm','sellCity','buyCity','cancelPending','constructionReserve','transportReserve','supplyThreshold','transferRule','removeTransferRule','dispatchPolicy'];if(!actions.includes(action))return false;
+  const actions=['unlock','threshold','autoSupply','convertFarm','splitFoodworks','sellCity','buyCity','cancelPending','constructionReserve','transportReserve','supplyThreshold','transferRule','removeTransferRule','dispatchPolicy'];if(!actions.includes(action))return false;
   if(action==='buyCity'){
     const target=game.state.cities.find(c=>c.id===p.targetId),buyer=game.city(user,p.cityId);game.ready(buyer);
     if(!target||target.owner===user.id||!target.salePrice)fail('城池不在出售中');if(p.expectedPrice!==undefined&&p.expectedPrice!==target.salePrice)fail('售价已变更，请重新确认');if(game.state.cities.filter(c=>c.owner===user.id).length>=game.cityLimit(user.id))fail('城池数量已达到服务器上限');
@@ -43,6 +44,17 @@ export function featureAction(game,user,action,p){
     game.pay(buyer,{money:target.salePrice},'property');const seller=game.state.cities.find(c=>c.owner===target.owner&&c.id!==target.id&&!c.readyAt);if(!seller)fail('卖家需保留另一座已建成城池收款');game.credit(seller,'money',target.salePrice,'property');settleOwnership(game,target,user);game.log(`${user.username} 收购了「${target.name}」`);return true;
   }
   const c=game.city(user,p.cityId);game.ready(c);
+  if(action==='splitFoodworks'){
+    const index=c.buildings.findIndex(b=>b.id===p.buildingId),plant=c.buildings[index];
+    const issue=foodSplitIssue(game.state,c,plant,p);
+    if(issue)fail(issue.join(' / '));
+    // Carry over identity and level only. Power use and emissions belong to the old recipe.
+    const {id,x,y,level}=plant;
+    c.buildings[index]={id,type:'stapleMill',x,y,level,readyAt:null};
+    c.buildings.push({id:randomUUID(),type:'meatPlant',x:p.x,y:p.y,level,readyAt:null});
+    game.log(`${c.name}：已将 ${level} 级旧式食品加工厂拆分为原址的主食加工厂和 (${p.x}, ${p.y}) 的肉制品加工厂`,c.owner);
+    return true;
+  }
   if(action==='unlock'){
     const {x,y}=p;if(!Number.isInteger(x)||!Number.isInteger(y)||!game.inBounds(x,y))fail('请选择有效地块');
     if(game.state.claims[`${x},${y}`])fail('地块已有归属');if(Object.values(game.state.claims).filter(v=>v===c.id).length>=territoryCapacity(c))fail('领地数量达到上限，请升级城池');
@@ -205,9 +217,9 @@ export function tickFeatures(game,now,dt){
   // before auto-selling them or spending the newly arrived funds on another trip.
   for(const pending of [...game.state.pendingActions]){
     const c=game.state.cities.find(c=>c.id===pending.cityId);if(!c||c.owner!==pending.user.id){game.state.pendingActions=game.state.pendingActions.filter(p=>p.id!==pending.id);continue;}
-    if(pending.action==='plan'){
-      // Wait only for the approved deliveries, then recheck the whole draft
-      // once. Local production or consumption must not change the agreement.
+    if(pending.deliveryIds){
+      // Plans and new cities wait for their specific deliveries, then recheck
+      // once. Local production or consumption must not trigger extra trips.
       if(game.state.shipments.some(s=>s.status==='transit'&&s.to===c.id&&pending.deliveryIds?.includes(s.id)))continue;
     }else if(pending.cost&&Object.entries(pending.cost).some(([k,v])=>c.stock[k]<v)){
       requestSupply(game,c,pending.cost,now,true);continue;

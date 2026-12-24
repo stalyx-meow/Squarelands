@@ -28,7 +28,7 @@ const depositNames={iron:['铁矿','Iron'],coal:['煤矿','Coal'],copper:['铜�
 export function installTile({
   $, getState, current, escape, number, act, api, openDialog, closeDialog, toast, language,
   now, duration, empire, showTab, costText, productionText, clientBuildingCost,
-  upgradeDialog, demolishDialog, onFounded, openResearch
+  upgradeDialog, demolishDialog, onFounded, openResearch, chooseSplit, refresh
 }) {
   const t = (zh,en) => language()==='en' ? en : zh;
   const own = () => getState().cities.filter(c=>c.owner===getState().user.id);
@@ -65,29 +65,100 @@ export function installTile({
         ${cities.length ? `<label>${t('提供物资的城池','Supply city')}<select name="sourceCityId">
           ${cities.map(c=>`<option value="${c.id}" ${c.id===current()?.id?'selected':''} data-no-i18n>${escape(c.name)}</option>`).join('')}
         </select></label>
-        <div class="form-note">${costText(rules.foundingCost)}<br>${t('需要空闲工人','Available workers needed')} ${rules.foundingWorkers}</div>` :
+        <div id="found-cost" class="form-note"></div>` :
         `<div class="form-note">${getState().resettlement?.stock?t('免费重建，沿用原城资金和库存。初始居民','Rebuild with saved funds and stock. Population'):t('首城免费，初始居民','Free first city. Starting population')} ${rules.startPopulation}
           <br>${t('建城后，选择领地内的空地建造粮田、风电和水厂。','Then select land in your territory to build farms, wind power and waterworks.')}</div>`}
         <p class="danger" role="alert" hidden></p>
-        ${cities.length ? `<p class="notice">${t('从建城投入中带往分城的物资','Included in the founding cost and delivered to the new city')} · ${costText(Object.fromEntries(Object.entries(rules.foundingCost).map(([k,v])=>[k,Math.min(v,getState().settings.colonyStock[k]||0)])))}</p>`:''}
-        <button class="primary full">${t('确认建城','Found city')}</button>
+        <button id="found-confirm" class="primary full">${t('确认建城','Found city')}</button>
+        <section id="found-options" aria-live="polite" hidden></section>
       </form>`);
-    const form=$('#found-form'), submit=form.querySelector('button'), error=form.querySelector('[role=alert]');
+    const form=$('#found-form'), submit=$('#found-confirm'), error=form.querySelector('[role=alert]');
+    const source=form.elements.sourceCityId, options=$('#found-options');
+    let request=0, quote, expectedCost, busy=false;
+    const localError=message=>{
+      const [zh,en]=message.split(' / ');
+      return en?t(zh,en):globalThis.SquarelandsI18n.translate(zh,language());
+    };
+    const retry=`<button type="button" class="outline" id="found-refresh">${t('刷新报价','Refresh quote')}</button>`;
+    function showError(message){error.textContent=message;error.hidden=false;}
+    async function review(force=false){
+      if(!source)return;
+      const version=++request, sourceCityId=source.value;
+      const city=own().find(c=>c.id===sourceCityId);
+      const {rules,colonyStock}=getState().settings;
+      const cost=rules.foundingCost;
+      expectedCost=cost;
+      const carry=Object.fromEntries(Object.entries(cost).map(([k,v])=>[k,Math.min(v,colonyStock[k]||0)]));
+      $('#found-cost').innerHTML=`${t('建城费用','Founding cost')} · ${costText(cost)}<br>
+        ${t('带入新城','Included for the new city')} · ${costText(carry)}<br>
+        ${t('空闲工人 / 需要','Free workers / needed')} ${city?.availableWorkers||0} / ${rules.foundingWorkers}`;
+      quote=null;
+      const missing=force || Object.entries(cost).some(([k,v])=>v>city?.stock[k]);
+      submit.hidden=submit.disabled=missing;
+      options.hidden=!missing;
+      if(!missing)return;
+      options.textContent=t('正在核对调拨和市场价格…','Checking transfers and market prices…');
+      try{
+        const result=await api('/api/founding-supply',{sourceCityId});
+        if(version!==request || !form.isConnected)return;
+        if(!Object.keys(result.shortfall).length){
+          options.hidden=true;
+          submit.hidden=submit.disabled=false;
+          return;
+        }
+        quote=result;
+        const {supply,market,shortfall}=result;
+        const waiting=!supply.loads.length && !supply.error;
+        const loads=supply.loads.map(load=>`<span data-no-i18n>${escape(load.from)}</span> · ${costText(load.cargo)}`).join('<br>');
+        const transfer=supply.error?escape(localError(supply.error)):
+          `${loads||t('在途物资已足够，无需重复发车。','Incoming cargo covers the shortage.')}<br>
+           ${t('发货城运费','Sender freight')} ${supply.fee} · ${t('预计到齐','Arrival in')} ${duration(supply.seconds)}`;
+        const purchase=market.error?escape(localError(market.error)):
+          `${costText(market.items)}<br>${t('补购','Purchase')} ${market.cost} · ${t('含建城共付','Total with founding')} ${market.cost+cost.money}`;
+        options.innerHTML=`<div class="row-between"><strong class="danger">${t('还缺','Missing')} · ${costText(shortfall)}</strong>${retry}</div>
+          <div class="found-choices">
+            <article><h3>${t('从其他城池调拨','Transfer from your cities')}</h3><p>${transfer}</p>
+              <button id="found-supply" data-mode="supply" class="outline full" ${supply.error?'disabled':''}>${waiting?t('等到货后建城','Wait for delivery'):t('调拨后建城','Transfer and queue')}</button></article>
+            <article><h3>${t('从官方市场购买','Buy from official market')}</h3><p>${purchase}</p>
+              <button id="found-market" data-mode="market" class="primary full" ${market.error?'disabled':''}>${t('购买并建城','Buy and found city')}</button></article>
+          </div>`;
+      }catch(err){
+        if(version!==request || !form.isConnected)return;
+        options.innerHTML=retry;
+        showError(localError(err.message));
+      }
+    }
+    if(source){
+      source.onchange=()=>{error.hidden=true;review();};
+      options.onclick=e=>{if(!busy && e.target.closest('#found-refresh')){error.hidden=true;review(true);}};
+      review();
+    }
     form.onsubmit=async e=>{
       e.preventDefault();
-      if (submit.disabled) return;
+      // The ordinary submit button is first and disabled during shortages.
+      // Enter in the name field must never choose a purchase or dispatch.
+      const mode=e.submitter?.dataset.mode;
+      if(busy || (mode ? !quote?.[mode] || quote[mode].error : submit.disabled))return;
       const p=Object.fromEntries(new FormData(form));
       p.name=p.name.trim();
+      if(source)p.expectedCost=expectedCost;
       const message=foundingIssue(x,y) || (!p.name && t('请输入城池名称。','Enter a city name.'));
-      if (message) {error.hidden=false; error.textContent=message; return;}
-      submit.disabled=true;
+      if(message)return showError(message);
+      if(mode)Object.assign(p,{shortageMode:mode,expectedSupply:quote[mode]});
+      busy=true;
+      error.hidden=true;
+      for(const field of form.elements)field.disabled=true;
       try {
         const result=await api('/api/action',{action:'found',x,y,...p});
-        await onFounded(result.result);
+        await onFounded(result.result,p.sourceCityId);
       } catch (err) {
-        error.hidden=false;
-        error.textContent=err.message;
-        submit.disabled=false;
+        await refresh();
+        if(!form.isConnected)return;
+        busy=false;
+        form.elements.namedItem('name').disabled=submit.disabled=false;
+        if(source)source.disabled=false;
+        showError(localError(err.message));
+        review(!!mode || !!err.shortage);
       }
     };
   }
@@ -148,6 +219,8 @@ export function installTile({
         if (!building.readyAt && building.level<rules.maxBuildingLevel && (!buildings[building.type].military || s.military.enabled)) actions+=button('inspect-upgrade',t('升级建筑','Upgrade'));
         if (!building.readyAt && ['farm','vegetableFarm'].includes(building.type))
           actions+=button('convert-farm',t('切换粮田 / 蔬菜田','Switch crop'),'outline');
+        if (!building.readyAt && building.type==='foodworks')
+          actions+=button('split-foodworks',t('拆分为两座工厂','Split into two plants'),'outline');
         actions+=button('inspect-demolish',t('拆除','Demolish'),'text-button danger');
       }
     } else if (mine) {
@@ -177,6 +250,7 @@ export function installTile({
     $('#inspect-upgrade')?.addEventListener('click',()=>upgradeDialog(claim,building));
     $('#inspect-demolish')?.addEventListener('click',()=>demolishDialog(claim,building));
     $('#convert-farm')?.addEventListener('click',()=>act('convertFarm',{cityId:claim.id,buildingId:building.id}));
+    $('#split-foodworks')?.addEventListener('click',()=>chooseSplit(claim,building));
     $('#unlock-tile')?.addEventListener('click',()=>act('unlock',{cityId:current().id,x,y}));
     empire.inspector(x,y,claim);
     if (mine) {
@@ -210,7 +284,7 @@ export function installTile({
     const wet=site && nearWater(x,y);
     const requirement=d=>d.deposit && d.deposit!==tile?.deposit ? t('需要矿藏','Deposit required')+' · '+RESOURCES[d.deposit][0]
       : d.waterSource && !wet ? t('需紧邻河流或湖泊','Needs adjacent fresh water') : '';
-    const options=Object.entries(buildings).filter(([,d])=>!d.military||s.military.enabled).map(([type,d])=>{
+    const options=Object.entries(buildings).filter(([,d])=>!d.legacy && (!d.military||s.military.enabled)).map(([type,d])=>{
       const tech=REQUIRED_TECH[type], locked=tech && !s.research.known.includes(tech);
       const cost=clientBuildingCost(type), hint=locked?t('科研解锁','Requires')+' · '+t(...TECHS[tech].name):requirement(d);
       const reason=site||locked?hint:'';

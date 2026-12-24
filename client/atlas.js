@@ -1020,6 +1020,42 @@ function powerPlant(r,coal) {
     '...gyyy..','...yyy...','..yyg....','..yg.....','.yg......','.g.......']);
 }
 
+function loaf(r,x,y) {
+  motif(r,x,y,[
+    '...############...', '..#oywwyyywwyyo#..', '.#oyywwyyywwyyyo#.',
+    '#oyyyywwyyywwyyyo#','#gygggggggggggggg#','#gggggggggggggggg#',
+    '#oggggggggggggggo#','.toooooooooooooot.','..##############..'
+  ]);
+}
+
+function stapleMill(r) {
+  chimney(r,21,5);
+  // The mill's grain silo rises above the bakery.
+  box(r,3,7,11,21,'#e9bd70',wood);
+  roof(r,2,3,13,6,greenRoof);
+  r(5,9,2,16,ivory);
+  for (const y of [11,24]) r(4,y,9,2,wood);
+  box(r,10,16,19,12,ivory,wood);
+  roof(r,8,10,23,8,greenRoof);
+  windows(r,6,18,1);
+  loaf(r,11,16);
+}
+
+function meatPlant(r) {
+  chimney(r,21,5);
+  box(r,3,13,26,15,shine,steel);
+  roof(r,1,7,30,10,redRoof);
+  for(let x=4;x<26;x+=6) r(x,14,3,2,white);
+  windows(r,6,18,1);
+  // A smoked ham with a pale bone, like the processed meat trade icon.
+  motif(r,10,13,[
+    '.....######.......','...##ooooor##.....','..#ooiiiooorr#....',
+    '.#ooiiooooorr#....','#ooiioooorrrrt#...','#ooooooorrrrt#....',
+    '#ooiioorrrrt#.....','#ooooorrrrt#w##...','#rooorrrtt#iwww##.',
+    '.#rrrrtt##.#iiww#.', '..######....#iwwi#','.............####.'
+  ]);
+}
+
 function workshop(r,food) {
   chimney(r,6,4);
   box(r,4,16,24,12,ivory,wood);
@@ -1027,11 +1063,7 @@ function workshop(r,food) {
   if (food) {
     // Baker's loaf under a warm striped canopy.
     for(let x=4;x<26;x+=6) r(x,15,3,2,ivory);
-    motif(r,7,17,[
-      '...############...', '..#oywwyyywwyyo#..', '.#oyywwyyywwyyyo#.',
-      '#oyyyywwyyywwyyyo#','#gygggggggggggggg#','#gggggggggggggggg#',
-      '#oggggggggggggggo#','.toooooooooooooot.','..##############..'
-    ]);
+    loaf(r,7,17);
   } else {
     for(const [x,y,color] of [[7,18,'#bd6ad8'],[13,15,'#43b79b'],[19,17,'#ef5451']]) {
       box(r,x,y,6,10,color,wood);
@@ -1089,6 +1121,8 @@ function architecture(r, type, colors, level) {
   else if (type==='laboratory') laboratory(r);
   else if (type==='nuclearPlant') nuclearPlant(r);
   else if (type==='thermal'||type==='generator') powerPlant(r,type==='thermal');
+  else if (type==='stapleMill') stapleMill(r);
+  else if (type==='meatPlant') meatPlant(r);
   else if (type==='foodworks'||type==='textile') workshop(r,type==='foodworks');
   else if (Object.hasOwn(metals,type)) smelter(r,type);
   else house(r,type,colors);

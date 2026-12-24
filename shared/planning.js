@@ -61,9 +61,31 @@ export function cityLayout(city,state) {
   }
   return pieces;
 }
-export function placeLayout(pieces,city,state) {
+export function placeLayout(pieces,city,state,foodReplacement) {
   return pieces.map(item=>({...item,x:city.x+item.x,y:city.y+item.y})).filter(item=>
-    item.kind==='rail' ? !state.rails[point(item)] : !city.buildings.some(b=>b.x===item.x && b.y===item.y && b.type===item.type));
+    item.kind==='rail' ? !state.rails[point(item)] : !city.buildings.some(b=>b.x===item.x && b.y===item.y &&
+      (b.type===item.type || item.type==='foodworks' && b.type===foodReplacement)))
+    .map(item=>item.type==='foodworks' && foodReplacement ? {...item,type:foodReplacement} : item);
+}
+
+// A saved combined plant occupies only one tile. Leave it intact until its
+// owner chooses a second site and confirms the change.
+export function legacyPlantIssue(state,city,building,expectedLevel) {
+  if(building?.type!=='foodworks' || building.level!==expectedLevel)
+    return ['旧式食品加工厂或等级已变化','Legacy plant or level changed'];
+  if(building.readyAt || building.upgrading)return ['建筑正在施工','Under construction'];
+  if(financed(city,building.id,state))return ['请先结清融资','Settle financing first'];
+  if(Object.keys(building.overrides||{}).length)
+    return ['这座旧厂有单独设置的参数，请联系管理员核对后再拆分。','Ask the administrator to review the custom settings for this plant before splitting.'];
+}
+export function foodSplitIssue(state,city,building,{x,y,expectedLevel}) {
+  const issue=legacyPlantIssue(state,city,building,expectedLevel);
+  if(issue)return issue;
+  if(!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || state.claims[`${x},${y}`]!==city.id)
+    return ['请选择本城领地内的空地','Choose an empty tile in this city'];
+  if(x===city.x && y===city.y || city.buildings.some(b=>b.x===x && b.y===y))return ['该地块已有建筑','Tile occupied'];
+  const site=tileAt(state.world,x,y);
+  if(!site || ['river','lake','ocean'].includes(site.terrain))return ['不能在水面建设','Cannot build on water'];
 }
 
 function add(target,values,factor=1) {
@@ -205,6 +227,7 @@ export function previewPlan(state,city,items) {
     if (s.buildings[type].military && !state.military?.enabled) return ['请先开启合作世界','Enable co-op mode first'];
     const def=buildingDefinition(s.buildings[type],b);
     if (kind==='build') {
+      if (def.legacy) return ['旧版建筑不能新建','Legacy buildings cannot be built'];
       const tech=REQUIRED_TECH[type];
       if(tech && !known.includes(tech))return [`需先掌握${TECHS[tech].name[0]}`,`Requires ${TECHS[tech].name[1]}`];
       if (['river','lake','ocean'].includes(site.terrain)) return ['不能在水面建设','Cannot build on water'];

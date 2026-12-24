@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, createState } from '../server/game.js';
 import { tickBots } from '../server/bots.js';
-import { canExpand, recoveryPlan } from '../server/bot-growth.js';
+import { canExpand, infrastructurePlan, recoveryPlan } from '../server/bot-growth.js';
 import { industrialBuildings, industrialSupply } from '../server/bot-industry.js';
 
 const host={id:'host',role:'root',username:'host'};
@@ -50,7 +50,7 @@ test('an independent city pays to upgrade a persistently undersized waterworks a
   assert.ok(after.rates.water>0);
 });
 
-test('a ranch gets cold storage space before a colony can afford a food plant',()=>{
+test('a ranch gets cold storage space before a colony can afford a meat plant',()=>{
   const {g,c,now}=town();
   Object.assign(c.stock,{water:100,money:250,vegetables:290,meat:0,meatProducts:0});
   tickBots(g,now);
@@ -58,20 +58,69 @@ test('a ranch gets cold storage space before a colony can afford a food plant',(
   assert.equal(c.stock.money,250);
 });
 
-test('a closed colony saves its last plot and construction cash for food processing',()=>{
+test('independent cities process grain before raising livestock',()=>{
+  const {g,f,c,now,task}=town();
+  c.buildings=c.buildings.filter(b=>b.type!=='ranch');
+  c.stock.water=120;
+  task.buildAt=now;
+  c.housing=300;
+  const candidates=()=>industrialBuildings(g,c,f,[]);
+  assert.ok(candidates().includes('stapleMill'));
+  assert.ok(!candidates().includes('meatPlant'));
+  assert.ok(!candidates().includes('foodworks'));
+  tickBots(g,now);
+  assert.equal(c.buildings.at(-1).type,'stapleMill');
+});
+
+test('legacy food plants still cover both products after reload',()=>{
+  const {g,f,c}=town();
+  c.buildings.push({id:'legacy',type:'foodworks',level:1,x:6,y:6});
+  Object.assign(c.stock,{water:120,meatProducts:0});
+  const restored=new Game(structuredClone(g.state));
+  const city=restored.city(f,c.id);
+  const next=industrialBuildings(restored,city,f,[]);
+  assert.ok(!next.includes('stapleMill')&&!next.includes('meatPlant'));
+  assert.equal(infrastructurePlan(restored,city,f,900).params.buildingId,'legacy');
+});
+
+test('low stocks trigger upgrades of only the plant that makes the missing product',()=>{
+  const {g,f,c}=town();
+  c.buildings.push({id:'staples',type:'stapleMill',level:1,x:6,y:6},{id:'meats',type:'meatPlant',level:1,x:6,y:7});
+  Object.assign(c.stock,{water:120,goods:0,meatProducts:50});
+  const upgrade=()=>infrastructurePlan(g,c,f,900)?.params.buildingId;
+  assert.equal(upgrade(),'staples');
+  Object.assign(c.stock,{goods:100,meatProducts:0});
+  assert.equal(upgrade(),'meats');
+  c.stock.meat=0;
+  assert.equal(upgrade(),undefined);
+});
+
+function lastPlot(replace,money) {
   const {g,f,c,now}=town();
   const d=g.city(f,g.found(f,{x:15,y:8,sourceCityId:c.id}));
   d.readyAt=null;
-  d.buildings=c.buildings.filter(b=>b.type!=='solar').map(b=>({...b,id:d.id+b.type,x:b.x+7}));
-  Object.assign(d.stock,{money:390,wood:80,stone:80,food:120,water:120,vegetables:60});
+  d.buildings=c.buildings.filter(b=>b.type!=='solar').map(b=>({...b,id:d.id+b.type,x:b.x+7,type:b.type===replace?'stapleMill':b.type}));
+  Object.assign(d.stock,{money,wood:80,stone:80,food:120,water:120,goods:60});
   f.cursor=0;
+  return {g,f,d,now};
+}
+
+test('a closed colony defers livestock when there is no room to process its meat',()=>{
+  const {g,d,now}=lastPlot('ranch',390);
   tickBots(g,now);
-  assert.equal(d.buildings.length,7,'an affordable textile mill would block the food plant');
-  assert.equal(d.stock.money,390);
-  d.stock.money=400;
+  assert.equal(d.buildings.at(-1).type,'textile');
+  assert.equal(d.stock.money,250);
+});
+
+test('a closed colony saves its last plot and construction cash for meat processing',()=>{
+  const {g,f,d,now}=lastPlot('vegetableFarm',319);
+  tickBots(g,now);
+  assert.equal(d.buildings.length,7,'a vegetable field would block the meat plant');
+  assert.equal(d.stock.money,319);
+  d.stock.money=320;
   f.cursor=0;
   tickBots(g,now+10000);
-  assert.equal(d.buildings.at(-1).type,'foodworks');
+  assert.equal(d.buildings.at(-1).type,'meatPlant');
   assert.equal(d.stock.money,250);
 });
 
@@ -169,6 +218,7 @@ test('a closed mining faction sustains population and grows past its starter plo
   assert.ok(colonies.every(c=>c.population>g.config.rules.minPopulation));
   assert.ok(colonies.every(c=>c.stock.money>0));
   assert.ok(colonies.some(c=>c.level>1));
+  assert.ok(colonies.some(c=>['stapleMill','meatPlant'].every(type=>c.buildings.some(b=>b.type===type&&!b.readyAt))));
   assert.ok(colonies.every(c=>(c.basicSupply??0)>=.7));
   assert.equal(g.state.offers.length,0);
 });

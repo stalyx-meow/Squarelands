@@ -4,7 +4,7 @@ import { logisticsControls, bindLogisticsControls } from '/client/city-logistics
 
 export function renderCity(c, panel, {
   state, escape, number, duration, now, productionText, upgradeDialog, demolishDialog, act,
-  features, drafts, language, locate, chooseBuild, showTab, section, changeSection, industry, research, openWorld
+  features, drafts, language, locate, chooseBuild, chooseSplit, showTab, section, changeSection, industry, research, openWorld
 }) {
   const en = language() === 'en';
   const t = (zh, english) => en ? english : zh;
@@ -22,6 +22,7 @@ export function renderCity(c, panel, {
   const maxLevel = c.level >= rules.maxCityLevel;
   const pending = state.pendingActions.find(p => p.cityId === c.id);
   const waitingJobs = pending?.action==='plan' && pending.params.items.length;
+  const founding = pending?.action==='found' && pending.params;
   panel.innerHTML = `
     <div class="row-between">
       <h2 class="panel-title" data-no-i18n>${escape(c.name)} <span class="tag">Lv.${c.level} / ${rules.maxCityLevel}</span> ${c.specialization?`<span class="tag">${t(...SPECIALIZATIONS[c.specialization].name)}</span>`:''}</h2>
@@ -30,7 +31,9 @@ export function renderCity(c, panel, {
       </button>
     </div>
     ${c.readyAt ? `<div class="notice">${t('城池奠基中，建成后即可建设设施', 'Preparing your city. Building unlocks in')} · ${timeLeft(c.readyAt)}</div>` : ''}
-    ${pending ? `<div class="notice row-between">${waitingJobs
+    ${pending ? `<div class="notice row-between">${founding
+      ? `<span data-no-i18n>${escape(founding.name)} · ${founding.x}, ${founding.y} · ${t('物资到齐后复核建城。取消等待后，已发出的物资仍会送达。','Founding will be checked on arrival. Canceling still lets cargo arrive.')}</span>`
+      : waitingJobs
       ? t(`${waitingJobs} 项施工等候到货复核。取消等待后，已发出的物资仍会送达。`, `Pending construction (${waitingJobs}) will be checked on arrival. Canceling still lets the cargo arrive.`)
       : t('正在等待物资到达，随后将自动执行操作。', 'Your queued action will run when supplies arrive.')}
       <button id="cancel-pending" class="outline">${t('取消等待', 'Cancel action')}</button></div>` : ''}
@@ -54,6 +57,7 @@ export function renderCity(c, panel, {
           ${b.readyAt ? `<span class="tag">${b.upgrading ? t('升级中', 'Upgrading') : t('施工中', 'Building')} · ${timeLeft(b.readyAt)}</span>`
             : `<button class="outline" data-upgrade="${b.id}" ${b.level >= rules.maxBuildingLevel || def.military && !state.military.enabled ? 'disabled' : ''}>${t('升级', 'Upgrade')}</button>`}
           <button data-locate="${b.id}">${t('定位', 'Locate')} · ${b.x}, ${b.y}</button>
+          ${!b.readyAt && b.type==='foodworks'?`<button class="outline" data-split="${b.id}">${t('拆分为两座工厂','Split into two plants')}</button>`:''}
           <button class="danger" data-demolish="${b.id}">${t('拆除', 'Demolish')}</button>
         </div>
       </article>`;
@@ -120,12 +124,13 @@ export function renderCity(c, panel, {
     if (button.id === 'city-living') return openWorld('living');
     if (button.id === 'choose-build') return chooseBuild();
     if (button.hasAttribute('data-warehouse')) return showTab('inventory');
-    const id = data.upgrade || data.demolish || data.locate;
+    const id = data.upgrade || data.demolish || data.locate || data.split;
     if (!id) return;
     const building = c.buildings.find(b => b.id === id);
     if (!building) return;
     if (data.upgrade) upgradeDialog(c, building);
     if (data.demolish) demolishDialog(c, building);
     if (data.locate) locate(building.x, building.y);
+    if (data.split) chooseSplit(c,building);
   };
 }

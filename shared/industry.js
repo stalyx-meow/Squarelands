@@ -5,7 +5,7 @@ export const TRANSITION = { money: 300, seconds: 90 };
 export const SPECIALIZATIONS = {
   agriculture: {
     name: ['农业城市','Agricultural'], icon:'farm',
-    gain: ['农田、养殖场和食品加工厂产量 +20%', 'Farm, ranch and food processing output +20%'],
+    gain: ['农田、养殖场、主食和肉制品加工厂产量 +20%', 'Farm, ranch, staple and meat processing output +20%'],
     cost: ['对应设施耗水 +25%', 'These facilities use 25% more water']
   },
   mining: {
@@ -41,11 +41,12 @@ export const SPECIALIZATIONS = {
 };
 export const EMISSIONS = {
   thermal:5, generator:3, refinery:4, blastFurnace:4, copperSmelter:3, goldRefinery:3,
-  silverRefinery:3, rareRefinery:3, textile:1, foodworks:1, quarry:1, coal:2, iron:1,
+  silverRefinery:3, rareRefinery:3, textile:1, stapleMill:.5, meatPlant:.5, foodworks:1, quarry:1, coal:2, iron:1,
   copper:1, gold:1, silver:1, rare:1, oil:2, steelworks:5, machineFactory:2, chipFab:2
 };
 const refining = ['blastFurnace','copperSmelter','goldRefinery','silverRefinery','rareRefinery','refinery','steelworks'];
 const farm = ['farm','vegetableFarm','ranch'];
+const foodSuppliers = {stapleMill:['farm'],meatPlant:['ranch'],foodworks:farm};
 const industrial = type => BUILDINGS[type]?.category==='工业';
 const amenities = {park:3,school:2,hospital:3};
 export function siteIndex(city) {
@@ -65,7 +66,7 @@ export function adjacency(city, building, index=siteIndex(city), operations) {
     sources.push({type:source.type,percent:amount,pollution:extra});
   }
   if(industrial(type)){
-    const supplier=near.find(n=>type==='blastFurnace' && n.type==='iron' || type==='foodworks' && farm.includes(n.type));
+    const supplier=near.find(n=>type==='blastFurnace' && n.type==='iron' || foodSuppliers[type]?.includes(n.type));
     if(supplier)bonus(supplier,15);
     const station=near.find(n=>n.type==='station');
     if(station)bonus(station,8);
@@ -86,7 +87,7 @@ export function productionProfile(city,b,def,known=[],index=siteIndex(city),scie
   const links=adjacency(city,b,index);
   let output=links.output, input=1, water=1, power=1, education=1, housing=1, comfort=0;
   let emission=(EMISSIONS[type]||0)+links.pollution;
-  if(spec==='agriculture' && (farm.includes(type)||type==='foodworks')) {output*=1.2;water*=1.25;}
+  if(spec==='agriculture' && (farm.includes(type)||foodSuppliers[type])) {output*=1.2;water*=1.25;}
   if(spec==='mining' && def.mine) {output*=1.25;emission*=1.5;}
   if(spec==='industry' && industrial(type)) {output*=1.25;input*=1.1;power*=1.2;}
   if(type==='school' && spec==='science' && science)education*=1.2;

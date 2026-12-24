@@ -97,7 +97,7 @@ test('an industrial researcher selects cheaper delivered steel and counts it whi
 
 test('site selection rewards reciprocal station, farm and service links and avoids residential emissions',()=>{
   const c={buildings:[]}, near={x:3,y:4}, far={x:5,y:4};
-  for(const [type,neighbour] of [['station','steelworks'],['blastFurnace','iron'],['foodworks','ranch'],['school','housing']]){
+  for(const [type,neighbour] of [['station','steelworks'],['blastFurnace','iron'],['stapleMill','farm'],['meatPlant','ranch'],['foodworks','ranch'],['school','housing']]){
     c.buildings=[{type:neighbour,x:3,y:3,level:1}];
     assert.ok(siteValue(c,type,near)>siteValue(c,type,far),type);
   }

@@ -60,10 +60,13 @@ const startup = 400, freightBuffer = 50;
 export function infrastructurePlan(game,c,f,budget) {
   if (!f || c.upgradeAt || c.buildings.some(b=>b.readyAt) ||
       game.constructionAvailable(c)<game.config.rules.constructionWorkers) return;
-  for (const [type,key] of [['waterworks','water'],['farm','food'],['foodworks','goods']]) {
+  for (const key of ['water','food','goods','meatProducts']) {
     if (c.stock[key]+inboundAmount(game,c,key)>=reserveFor(game,c,key) || c.rates?.[key]>0) continue;
-    const b=c.buildings.find(v=>v.type===type&&!v.readyAt&&v.level<game.config.rules.maxBuildingLevel);
+    // Match each shortage to its own producer. Older combined food plants
+    // still supply both products, so they can be upgraded in place.
+    const b=c.buildings.find(v=>v.level<game.config.rules.maxBuildingLevel && game.definition(v).output[key]);
     if (!b) continue;
+    const {type}=b;
     const def=game.definition(b);
     if (game.available(c)<def.workers || def.power && c.powerBalance?.shortfall>0 ||
         Object.entries(def.input).some(([k,n])=>c.stock[k]<n*b.level)) continue;

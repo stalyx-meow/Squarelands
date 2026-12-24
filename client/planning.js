@@ -305,6 +305,20 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ap
         const layout=readLayouts()[Number($('#plan-layout').value)]; if(!layout)return;
         const next=placeLayout(layout.pieces,current(),getState());
         if(!next.length)return toast(t('本城已具备全部设施','This layout is already built'));
+        if(next.some(item=>item.type==='foodworks')){
+          const city=current();
+          openDialog(`<h2>${t('替换旧式食品加工厂','Replace legacy food plants')}</h2>
+            <p>${t('旧厂每座只占一格。为蓝图中的旧厂选择一种新厂，另一种可另选空地建造。原蓝图保留。','Each old plant occupies one tile. Choose a replacement for those tiles and add the other type on free land. Your saved blueprint stays unchanged.')}</p>
+            ${['stapleMill','meatPlant'].map(key=>`<button class="outline full" data-replace-plant="${key}">${text(BUILDINGS[key].name)} · ${resources(BUILDINGS[key].output)}</button>`).join('')}`);
+          for(const button of $('#dialog').querySelectorAll('[data-replace-plant]'))button.onclick=()=>{
+            closeDialog();
+            if(!active() || owner!==city.id)return;
+            const items=placeLayout(layout.pieces,current(),getState(),button.dataset.replacePlant);
+            if(!items.length)return toast(t('本城已具备全部设施','This layout is already built'));
+            replace(items);
+          };
+          break;
+        }
         replace(next);break;
       }
       case 'confirm':{
@@ -417,7 +431,7 @@ export function installPlanning({$,getState,current,language,escape,toast,act,ap
     if(gesture?.id===e.pointerId){gesture=null;update();}
   },true);
   function startBuild(building) {
-    if(!current()||busy||!Object.hasOwn(getState().settings.buildings,building))return;
+    if(!current()||busy||!Object.hasOwn(getState().settings.buildings,building)||getState().settings.buildings[building].legacy)return;
     close();
     type=building;
     open('build');

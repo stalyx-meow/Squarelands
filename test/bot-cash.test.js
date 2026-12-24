@@ -39,7 +39,8 @@ test('a closed economy produces food and clothing before expansion drains its up
   const {g,f}=setup(false,123);
   for(let minute=0;minute<60;minute++)g.tick(g.state.lastTick+60000);
   const [home]=g.state.cities;
-  for(const type of ['ranch','foodworks','textile'])assert.ok(home.buildings.some(b=>b.type===type&&!b.readyAt),type);
+  for(const type of ['stapleMill','ranch','meatPlant','textile'])assert.ok(home.buildings.some(b=>b.type===type&&!b.readyAt),type);
+  assert.ok(!g.state.cities.some(c=>c.buildings.some(b=>b.type==='foodworks')));
   assert.ok(home.population>=80);
   assert.ok(home.stock.money>250);
   assert.ok(home.level>=3);
@@ -120,9 +121,9 @@ test('a closed city keeps space for meat when its vegetable harvest would fill s
   const {g,f}=setup(false,54);
   for(let minute=0;minute<60;minute++)g.tick(g.state.lastTick+60000);
   const [home]=g.state.cities;
-  assert.ok(home.stock.goods>=5,'the food plant must receive raw meat');
+  assert.ok(home.stock.goods>=5,'the staple mill must receive grain');
   assert.ok(home.stock.vegetables>=5);
-  assert.ok(home.stock.meatProducts>=5);
+  assert.ok(home.stock.meatProducts>=5,'the meat plant must receive raw meat');
   assert.ok(home.basicSupply>.9);
   assert.ok(!f.history.some(item=>item.error));
 });

@@ -230,11 +230,13 @@ function construction(game,c,f,budget) {
   const lowPower=f && c.powerBalance && c.powerBalance.generated<c.powerBalance.demand+2;
   if (generates && lowPower) options.push('solar','wind');
   options.push('waterworks','farm');
-  // A colony has only eight plots. Finish processing meat before the ranch
-  // fills the shared cold store and housing takes the last production site.
+  // Reserve plots for local food processing before adding housing. Produce
+  // vegetables before livestock can fill the shared cold store.
   const needsProcessing=f && !f.trade && owned(game,f.id)[0]!==c && !has(c,'foodworks');
-  if (needsProcessing && has(c,'ranch')) options.push('foodworks');
-  if (!needsProcessing && c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
+  const needsStaples=needsProcessing && !has(c,'stapleMill');
+  const needsMeat=needsProcessing && !has(c,'meatPlant');
+  if (needsMeat && has(c,'ranch')) options.push('meatPlant');
+  if (!needsStaples && !needsMeat && c.population >= (c.housing ?? game.config.economy.housing)*.9 && (!has(c,'housing') || f && game.available(c)<20)) options.push('housing');
   if (!f || !has(c,'ranch') || c.stock.vegetables<4*demand(game,c,'vegetables')) options.push('vegetableFarm');
   if (f && generates) {
     options.push(...industrialBuildings(game,c,f,plots));
@@ -243,6 +245,8 @@ function construction(game,c,f,budget) {
   for (const type of options) {
     const def = game.config.buildings[type];
     if (type==='station' && !f?.trade) continue;
+    // A new ranch also needs a free plot for its meat plant.
+    if (needsMeat && type==='ranch' && plots.length<2) continue;
     // Reserving the first two jobs is critical in a shrinking colony. Even
     // a fully funded city cannot restore power if every worker is occupied.
     if (f && !generates && !def?.output.power) continue;
@@ -253,9 +257,8 @@ function construction(game,c,f,budget) {
     if (!suitable.length) continue;
     const cost=game.buildingCost(type);
     if (!affordable(c,cost,budget)) {
-      // A slightly cheaper textile mill can take the last plot and leave
-      // the colony without either staple food or processed meat.
-      if (needsProcessing && has(c,'ranch') && type==='foodworks') return;
+      // Save scarce plots for the mill and for processing local livestock.
+      if (needsStaples && type==='stapleMill' || needsMeat && type==='meatPlant') return;
       if (f && (c.level>=2 || !generates && def.output.power)) {
         const order=materialOrder(game,c,f,cost,budget-cost.money);
         if (order) return order;
@@ -272,7 +275,7 @@ function construction(game,c,f,budget) {
 
 function conversion(game,c,f) {
   // Vegetables share cold storage with both inputs and outputs of the
-  // food plant. Rotate a field before a full harvest crowds out all meat.
+  // meat plant. Rotate a field before a full harvest crowds out all meat.
   if (f && has(c,'ranch') && c.stock.vegetables>game.capacity(c,'vegetables')*.4 &&
       game.room(c,'vegetables')<game.capacity(c,'vegetables')*.1 && c.stock.vegetables>=8*demand(game,c,'vegetables')) {
     const field=c.buildings.find(b=>b.type==='vegetableFarm' && !b.readyAt);

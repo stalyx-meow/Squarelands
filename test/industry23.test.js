@@ -81,7 +81,7 @@ test('batch plans measure output and emissions at existing neighbours, including
   assert.equal(removed.pollution,q.pollution);
   const view=game.view(owner);
   assert.deepEqual(previewPlan(view,view.cities[0],gone).removal,removed);
-  const food=[facility('farm',6,7),facility('foodworks',6,6),facility('ranch',7,6)];
+  const food=[facility('farm',6,7),facility('stapleMill',6,6),facility('ranch',7,6)];
   city.buildings=food.slice(0,1);
   const site=previewPlan(game.state,city,food.slice(1).map(b=>({...b,kind:'build'})));
   assert.equal(site.output.goods,16*1.15);

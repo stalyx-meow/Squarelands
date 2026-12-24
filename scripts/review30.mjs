@@ -62,7 +62,7 @@ function prepare(g,root,rival,check,editTile){
   g.action(root,'militaryMode',{enabled:true});
   for(const [i,c] of towns.entries()){
     const owner=i===1?operator:root;
-    const sites=[['wind',-2,-3,4],['battery',-3,-3],['waterworks',0,2,2],['farm',1,2,2],['foodworks',2,1],['vegetableFarm',-1,2],['housing',-1,0,2],['park',-1,1],['ranch',2,2],['station',i===0?1:-2,-1],['warehouse',-2,0],['granary',1,1],['textile',-2,2]];
+    const sites=[['wind',-2,-3,4],['battery',-3,-3],['waterworks',0,2,2],['farm',1,2,2],['stapleMill',1,1],['meatPlant',2,1],['vegetableFarm',-1,2],['housing',-1,0,2],['park',-1,1],['ranch',2,2],['station',i===0?1:-2,-1],['warehouse',-2,0],['granary',-3,1],['textile',-2,2]];
     if(i===0)sites.push(['barracks',0,-1],['armory',-1,-1],['steelworks',0,-2],['machineFactory',1,-2],['school',1,0],['laboratory',2,0]);
     if(i===1)sites.push(['station',2,-1],['mall',1,0]);
     if(i===2)sites.push(['farm',-3,2],['lumber',2,-2],['quarry',3,-3]);

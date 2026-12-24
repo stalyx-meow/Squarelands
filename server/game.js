@@ -9,6 +9,7 @@ import { settleBudget } from './balance.js';
 import { abandonCity } from './abandon.js';
 import {VERSION} from '../shared/release.js';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { REQUIRED_TECH, TECHS } from '../shared/research.js';
 import { researchAction, researchView, techIds, tickResearch } from './research.js';
 import { productionProfile, siteIndex, routeFactors } from '../shared/industry.js';
@@ -21,6 +22,7 @@ import { marketAction, quoteMarket } from './market.js';
 import { priceHistory, restock, shopView, tradeShop } from './shop.js';
 import { contractView, renewContract, settleContracts } from './contracts.js';
 import { featureAction, requestSupply, tickFeatures, territoryCapacity, supplyLimit, saleLimit } from './features.js';
+import { supplyFounding } from './plan-supply.js';
 import {buildingDefinition} from '../shared/building-stats.js';
 import {terrainFactor,nearWater} from '../shared/geography.js';
 import {territoryAction} from './territory.js';
@@ -123,14 +125,28 @@ export class Game {
   available(c) { return this.operatingWorkers(c)-this.operatingDemand(c); }
   constructionAvailable(c) { return Math.max(0,this.workers(c)-Math.max(c.transportReserve??4,c.transportWorkers||0)-this.constructionBusy(c)-Math.min(this.operatingDemand(c),this.operatingWorkers(c))); }
   nearWater(x,y) { return nearWater(this.state.world,x,y); }
-  found(user, {x,y,name,sourceCityId}) {
+  found(user, params) {
+    const {x,y,name,sourceCityId,shortageMode}=params;
     if(!Number.isInteger(x)||!Number.isInteger(y)||!this.inBounds(x,y)) fail('请选择有效地块');
     if(!['plain','hill','plateau'].includes(this.tile(x,y).terrain)) fail('城池只能建在平原、丘陵或高原');
     if(this.state.claims[`${x},${y}`]) fail('此地已属于其他城市');
+    if(this.state.pendingActions.some(a=>a.action==='found'&&a.user.id===user.id&&a.params.x===x&&a.params.y===y))fail('此处已有等待中的建城任务，请先取消等待 / This site is already awaiting founding supplies');
     if(this.state.cities.some(c=>Math.max(Math.abs(c.x-x),Math.abs(c.y-y))<=2)) fail('城池之间至少间隔三个单元格');
     const owned=this.state.cities.filter(c=>c.owner===user.id);
     if(owned.length>=this.cityLimit(user.id)) fail('城池数量已达到服务器上限');
-    if(owned.length) { const source=this.city(user,sourceCityId); this.ready(source); if(this.available(source)<this.config.rules.foundingWorkers) fail('建立新城所需空闲工人不足'); this.pay(source,this.config.rules.foundingCost,'construction'); source.transportWorkers=(source.transportWorkers||0)+this.config.rules.foundingWorkers; }
+    if(owned.length) {
+      const source=this.city(user,sourceCityId);
+      this.ready(source);
+      if(this.available(source)<this.config.rules.foundingWorkers) fail('建立新城所需空闲工人不足');
+      const cost=this.config.rules.foundingCost;
+      if(params.expectedCost!==undefined && !isDeepStrictEqual(cost,params.expectedCost))fail('建城费用已变化，请重新确认 / Founding cost changed. Please review.');
+      if(shortageMode){
+        const queued=supplyFounding(this,user,source,params);
+        if(queued)return queued;
+      }
+      this.pay(source,cost,'construction');
+      source.transportWorkers=(source.transportWorkers||0)+this.config.rules.foundingWorkers;
+    }
     const c={id:id(),owner:user.id,ownerName:user.username,name:String(name||'新城').trim().slice(0,18)||'新城',x,y,level:1,population:this.config.rules.startPopulation,comfort:65,education:0,stock:{...this.config.startStock},buildings:[],policy:{embargo:false,tariff:0},readyAt:this.now()+this.config.rules.foundingSeconds*1000,rates:{},efficiency:1};
     if(owned.length) { c.stock={...this.config.colonyStock};c.foundingSource=sourceCityId;c.foundingWorkers=this.config.rules.foundingWorkers; }
     // New stock must fit the city centre. Relocations restore saved stock verbatim below.
@@ -150,6 +166,7 @@ export class Game {
   }
   build(user, {cityId,type,x,y}) {
     const c=this.city(user,cityId); this.ready(c); const def=Object.hasOwn(this.config.buildings,type)?this.config.buildings[type]:null; if(!def || typeof type!=='string') fail('未知建筑');
+    if(def.legacy)fail('旧版建筑不能新建');
     if(def.military && !this.state.military.enabled)fail('请先开启合作世界');
     const tech=REQUIRED_TECH[type];
     if(tech && !techIds(this,user.id).includes(tech))fail(`需先掌握${TECHS[tech].name[0]} / Requires ${TECHS[tech].name[1]}`);
@@ -245,9 +262,9 @@ export class Game {
   action(user,action,p={}) {
     const snapshot=structuredClone(this.state);
     try{return this.coreAction(user,action,p);}catch(error){if(error.supply){const before=snapshot.cities.find(c=>c.id===error.supply.cityId),after=this.state.cities.find(c=>c.id===error.supply.cityId);if(before&&after)error.supply.cost=Object.fromEntries(Object.entries(error.supply.cost).map(([k,v])=>[k,v+Math.max(0,before.stock[k]-after.stock[k])]));}restoreState(this.state,snapshot);
-      // Plans have their own reviewed batch quote. A failed job must not fall
-      // back to the single-action purchase or dispatch path.
-      if(action==='plan')throw error;
+      // Plans and city founding handle their own reviewed supply quotes.
+      // A failed job must not fall back to the generic purchase or dispatch path.
+      if(action==='plan'||action==='found')throw error;
       if(error.supply&&p.shortageMode==='supply'&&!this.state.paused&&!this.state.pendingActions.some(a=>a.cityId===error.supply.cityId)){
         const c=this.city(user,error.supply.cityId);
         if(requestSupply(this,c,error.supply.cost,this.now(),true)){

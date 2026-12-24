@@ -68,6 +68,12 @@
 #dialog::backdrop { background: #12233699; }
 #dialog:has(.guide-index, #tile-editor, #settings-form) { width: min(820px, 94vw); }
 #dialog:has(.build-catalog) { width: min(970px, 94vw); }
+#dialog:has(#found-cost) { width: min(560px, 94vw); }
+#found-options .row-between { gap: 8px; }
+#found-refresh { flex: none; font-size: 13px; }
+.found-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(205px,100%),1fr)); gap: 10px; margin-top: 12px; }
+.found-choices article { display: flex; flex-direction: column; padding: 12px; border: 1px solid #d4be8c; border-radius: 8px; background: #fffaf0; }
+.found-choices p { font-size: 14px; color: var(--muted); flex: 1; }
 #dialog-content { max-height: calc(100dvh - 64px); }
 #dialog-content h2 { margin: 0 36px 14px 0; font-size: 22px; line-height: 1.35; }
 #close-dialog { position: absolute; z-index: 2; top: 13px; right: 13px; }

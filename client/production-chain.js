@@ -8,8 +8,8 @@ export function productionChain(state, city, key, t, format) {
   const { buildings, rules, needs } = state.settings;
   const translate = zh => t(zh, globalThis.SquarelandsI18n.entries[zh] || zh);
   const name = k => translate(RESOURCES[k][0]);
-  const list = Object.entries(buildings).filter(([,def]) => !def.military || state.military?.enabled);
   const buildingsHere = type => city.buildings.filter(b => b.type === type && !b.readyAt).length;
+  const list = Object.entries(buildings).filter(([type,def]) => (!def.legacy || buildingsHere(type)) && (!def.military || state.military?.enabled));
   const production = [], consumption = [], construction = [];
   const materials = items => Object.entries(items).filter(([,n]) => n > 0).map(([k,n]) => {
     const label = `${resourceIcon(k)}<span>${name(k)} <span class="chain-count">× ${format(n)}</span></span>`;
@@ -36,7 +36,7 @@ export function productionChain(state, city, key, t, format) {
     const { input, output } = buildingStats(def);
     if (output[key] > 0) production.push(recipe(type, def, input, output));
     if (input[key] > 0) consumption.push(recipe(type, def, input, output));
-    if (def.cost[key] > 0) construction.push(`${translate(def.name)} ${t('需','needs')} ${format(Math.ceil(def.cost[key]))}`);
+    if (!def.legacy && def.cost[key] > 0) construction.push(`${translate(def.name)} ${t('需','needs')} ${format(Math.ceil(def.cost[key]))}`);
   }
   const projects = Object.values(TECHS).filter(tech => tech.cost[key] > 0)
     .map(tech => `${t(...tech.name)} ${t('需','needs')} ${format(tech.cost[key])}`);

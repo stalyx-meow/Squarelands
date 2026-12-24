@@ -1,7 +1,7 @@
 import { installSaves } from './saves.js';
 import {installAlmanac} from './world.js';
 import {installWarAdmin} from './war.js';
-import { installIndustry, planEffects } from './industry.js';
+import { buildingInfo, installIndustry, planEffects } from './industry.js';
 import { installResearch } from './research.js';
 import { installTutorial } from './tutorial.js';
 import { displayedTime, installClock, updateClock } from './clock.js';
@@ -9,7 +9,7 @@ import { abandonDialog } from './abandon.js';
 import { installBots } from './bots.js';
 import { installEconomy } from './economy.js';
 import { installPlanning, storageLabel, storagePreview } from './planning.js';
-import { previewPlan } from '/shared/planning.js';
+import { foodSplitIssue, legacyPlantIssue, previewPlan } from '/shared/planning.js';
 import { installMilitary } from './military.js';
 import { installCargo } from './cargo.js';
 import { installMap } from './map.js';
@@ -59,7 +59,7 @@ const empire=installEmpire({...ui,openRailPlan:(id,x,y,upgrade)=>{
 }});
 const features=installFeatures(ui);
 const market=installMarket({...ui,cityBy,empty,startFound});
-const tile=installTile({...ui,openResearch:()=>{section='research';showTab('cities');},empire,costText,productionText,clientBuildingCost,upgradeDialog,demolishDialog,onFounded});
+const tile=installTile({...ui,openResearch:()=>{section='research';showTab('cities');},empire,costText,productionText,clientBuildingCost,upgradeDialog,demolishDialog,chooseSplit,onFounded});
 const map=installMap({getState,current,getSelected:()=>selected,onSelect,now,
   isActive:()=>!!state && tab==='world' && !dialog.open});
 setupIcons();
@@ -283,7 +283,7 @@ function renderCities(){
     return;
   }
   renderCity(c,panel,{state,$,escape,number,duration,now,productionText,upgradeDialog,demolishDialog,act,
-    features,drafts,language,locate,openWorld,chooseBuild,showTab,section,changeSection,industry,research});
+    features,drafts,language,locate,openWorld,chooseBuild,chooseSplit,showTab,section,changeSection,industry,research});
   if(section==='overview'||section==='property') {
     panel.insertAdjacentHTML('beforeend',`<div class="closure-entry row-between" data-no-i18n><span class="muted">${t('移除整座城并释放领地','Remove this city and release its land')}</span><button class="outline danger" id="abandon-city">${t('废弃城市','Abandon city')}</button></div>`);
     $('#abandon-city').onclick=()=>abandonDialog(ui,c,(id,last)=>{
@@ -372,7 +372,8 @@ function renderObjective(c){
   $('#restart-tutorial span').textContent=t('新手引导','Getting started');
   tutorial.render(tab!=='world'||!!selected||!!mode||military.active());
   $('#found-banner').hidden=!mode||tab!=='world';
-  $('#found-banner span').textContent=mode==='build'?t('选择城内的空地','Pick an empty city tile'):t('选择无主的平原、丘陵或高原','Choose unclaimed plains, hills or highlands');
+  $('#found-banner span').textContent=mode?.kind==='split'?t('为肉制品加工厂选择本城空地','Pick an empty tile for meat processing'):
+    mode==='build'?t('选择城内的空地','Pick an empty city tile'):t('选择无主的平原、丘陵或高原','Choose unclaimed plains, hills or highlands');
 }
 function startFound(){
   selected=null;
@@ -387,8 +388,45 @@ function chooseBuild(){
   mode='build';
   render();
 }
+function chooseSplit(city,building){
+  const issue=legacyPlantIssue(state,city,building,building.level);
+  if(issue)return toast(t(...issue),true);
+  selected=null;
+  showTab('world');
+  map.centerCity();
+  mode={kind:'split',cityId:city.id,buildingId:building.id,expectedLevel:building.level};
+  render();
+}
+function reviewSplit(x,y){
+  const {cityId,buildingId,expectedLevel}=mode;
+  const city=cityBy(cityId), original=city.buildings.find(b=>b.id===buildingId);
+  const params={cityId,buildingId,expectedLevel,x,y};
+  const issue=foodSplitIssue(state,city,original,params);
+  if(issue)return toast(t(...issue),true);
+  const plants=[{type:'stapleMill',level:expectedLevel,x:original.x,y:original.y},{type:'meatPlant',level:expectedLevel,x,y}];
+  const after={...city,buildings:[...city.buildings.filter(b=>b.id!==buildingId),...plants]};
+  openDialog(`<h2>${t('拆分旧式食品加工厂','Split legacy food plant')}</h2>
+    <p>${t('原址改为主食加工厂，所选地块新设肉制品加工厂。两厂保留原等级，立即生效，免收建造费。','The staple mill stays on the original tile. The meat plant uses the selected tile. Both keep the original level and start immediately at no construction cost.')}</p>
+    ${plants.map(b=>`<article class="building-card spaced"><h3><canvas width="48" height="48" data-art="${b.type}"></canvas>${BUILDINGS[b.type].name} · Lv.${b.level} · ${b.x}, ${b.y}</h3>
+      <p>${buildingInfo(state,after,b,t,productionText)}</p></article>`).join('')}
+    <p class="form-note">${t('拆分后分别计收维护费，无法合并。','Each plant incurs its own upkeep. This split cannot be reversed.')}</p>
+    <button id="confirm-split" class="primary full">${t('确认拆分','Confirm split')}</button>
+    <button id="reselect-split" class="outline full">${t('重新选址','Choose another tile')}</button>`);
+  $('#reselect-split').onclick=closeDialog;
+  $('#reselect-split').focus({preventScroll:true});
+  $('#confirm-split').onclick=async e=>{
+    const button=e.currentTarget;
+    button.disabled=true;
+    if(await act('splitFoodworks',params,t('两座工厂已独立投产','Both plants are now operating independently'))){
+      mode=null;
+      closeDialog();
+      locate(x,y);
+    }else button.disabled=false;
+  };
+}
 function onSelect(x,y){
   if(!mode && !planning.active() && military.select(x,y))return;
+  if(mode?.kind==='split')return reviewSplit(x,y);
   const owner=cityBy(state.claims[`${x},${y}`]);
   if(mode==='build'){
     if(!owner||owner.id!==cityId||owner.x===x&&owner.y===y||owner.buildings.some(b=>b.x===x&&b.y===y)){
@@ -408,14 +446,14 @@ function onSelect(x,y){
   $('#tile-panel').scrollTop=0;
   render();
 }
-async function onFounded(id){
+async function onFounded(result,sourceCityId){
   mode=selected=null;
-  cityId=id;
+  cityId=result.pending?sourceCityId:result;
   closeDialog();
-  toast('城池已开始建设');
+  toast(result.pending?t('已安排调拨，到货后复核建城。可在供给城概况取消等待。','Founding queued for delivery. Cancel in the supply city overview.'):t('城池已开始建设','City construction started'));
   session.invalidate();
   await refresh();
-  map.centerCity();
+  if(!result.pending)map.centerCity();
 }
 function locate(x,y){
   selected={x,y};

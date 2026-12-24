@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { MAX_PLAN, previewPlan } from '../shared/planning.js';
 import { railAction } from './infrastructure.js';
-import { planSources, supplyPlan } from './plan-supply.js';
+import { foundingNeeds, planSources, supplyPlan } from './plan-supply.js';
 
 // Inventory can fall as residents consume it during confirmation. Existing stock is
 // always retained. Require a new review for any increase in projected cargo loss.
@@ -43,6 +43,13 @@ export function quotePlanSupply(game,user,params) {
   const {city,quote}=checkPlan(game,user,params);
   if (!Object.keys(quote.shortfall).length) throw new Error('当前计划无需补货 / No supplies needed');
   return planSources(game,city,quote);
+}
+
+export function quoteFoundingSupply(game,user,{sourceCityId}) {
+  const city=game.city(user,sourceCityId);
+  game.ready(city);
+  const quote=foundingNeeds(game,city);
+  return Object.keys(quote.shortfall).length ? planSources(game,city,quote) : {shortfall:{}};
 }
 
 // Game.action owns the transaction. Validate the complete draft before starting any work.

@@ -83,7 +83,8 @@ function plotBuildings(g,state,view,night,time) {
         g.fillRect(Math.round(x+(i-16)*pixel),Math.round(y+(j-16)*pixel),Math.max(1,Math.round(w*pixel)),Math.max(1,Math.round(h*pixel)));
       };
       const ink='#293348', gold=night?'#ffa54e':'#f8ce5d';
-      const industry=['blastFurnace','copperSmelter','goldRefinery','silverRefinery','rareRefinery','thermal','generator','refinery','foodworks','textile','steelworks','machineFactory','chipFab'].includes(type);
+      const foodPlant=type==='stapleMill'||type==='meatPlant';
+      const industry=foodPlant||['blastFurnace','copperSmelter','goldRefinery','silverRefinery','rareRefinery','thermal','generator','refinery','foodworks','textile','steelworks','machineFactory','chipFab'].includes(type);
       const rural=['farm','vegetableFarm','lumber','ranch','park'].includes(type);
       const civic=['city','school','hospital','housing','warehouse','mall','station','laboratory','nuclearPlant'].includes(type);
       // Extend the original 32px architecture with additions that match its use.
@@ -130,7 +131,8 @@ function plotBuildings(g,state,view,night,time) {
       if (operating) {
         animate=true;
         const u=['foodworks','textile','refinery','generator','steelworks'].includes(type)?8:24;
-        rect(11,22,5,3,phase<.5?'#fe9343':'#ffcb55');
+        if (foodPlant) rect(6,18,2,3,phase<.5?'#ffbc55':'#ffed8b');
+        else rect(11,22,5,3,phase<.5?'#fe9343':'#ffcb55');
         for (let i=0;i<3;i++) {
           const f=(phase+i/3)%1;
           rect(u+Math.round(f*f*5),3-Math.round(f*8),3+Math.floor(f*3),2,`rgba(202,219,234,${.6*(1-f)})`);

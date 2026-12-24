@@ -60,7 +60,10 @@ export const BUILDINGS = {
   hospital: b('医院', '✚', '民生', { money: 220, wood: 30, stone: 40 }, 7, {}, { goods: 1, water: 2 }, { comfort: 14, power: 2 }),
   mall: b('商场', '▦', '民生', { money: 160, wood: 30, stone: 30 }, 5, {}, { goods: 1 }, { comfort: 10 }),
   textile: b('纺织厂', '▧', '工业', { money: 140, wood: 30, stone: 20 }, 6, { clothing: 10 }, { food: 3, water: 2 }, { power: 2 }),
-  foodworks: b('食品加工厂', '▨', '工业', { money: 150, wood: 25, stone: 25 }, 6, { goods: 16, meatProducts: 6 }, { food: 8, meat: 4, water: 1 }, { power: 2 }),
+  stapleMill: b('主食加工厂', '▣', '工业', { money: 80, wood: 15, stone: 10 }, 3, { goods: 16 }, { food: 8, water: .5 }),
+  meatPlant: b('肉制品加工厂', '◒', '工业', { money: 70, wood: 10, stone: 15 }, 3, { meatProducts: 6 }, { meat: 4, water: .5 }),
+  // Preserve installed plants and per-world recipe overrides in older saves.
+  foodworks: b('旧式食品加工厂', '▨', '工业', { money: 150, wood: 25, stone: 25 }, 6, { goods: 16, meatProducts: 6 }, { food: 8, meat: 4, water: 1 }, { power: 2, legacy: true }),
   thermal: b('火力电厂', '▰', '设施', { money: 150, wood: 20, stone: 30, iron: 10 }, 5, { power: 28 }, { coal: 4 }, { power: 0, comfort: -6 }),
   nuclearPlant: b('核电站', '☢', '设施', { money: 1200, stone: 90, steel: 30, machinery: 8, chips: 2 }, 6, { power: 68 }, { water: 8, money: 14 }, { power: 0 }),
   wind: b('风力电站', '✣', '设施', { money: 130, wood: 20, stone: 20, iron: 8 }, 2, { power: 10 }, {}, { power: 0 }),
